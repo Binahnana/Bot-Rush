@@ -1,0 +1,1391 @@
+﻿diff --git a/Assets/Scripts/Core/GameManager.cs b/Assets/Scripts/Core/GameManager.cs
+index dc4b3af..14584d1 100644
+--- a/Assets/Scripts/Core/GameManager.cs
++++ b/Assets/Scripts/Core/GameManager.cs
+@@ -41,9 +41,11 @@ namespace Phosphor94
+         private readonly HashSet<int> _collectedStarIndices = new HashSet<int>();
+         private bool _isTransitioning;
+         private bool _isRespawning;
++        private Coroutine _respawnCoroutine;
+         private float _hitstopRemaining;
+         private bool _hitstopActive;
+         private bool _startedFromFirstSector;
++        private int _sectorsClearedInRun;
+ 
+         private void Awake()
+         {
+@@ -68,6 +70,7 @@ namespace Phosphor94
+ 
+         private void Start()
+         {
++            CancelPendingRespawn();
+             int startSector = Mathf.Clamp(LevelProgressManager.PendingStartSector, 0, Mathf.Max(0, _sectorBuilder.SectorCount - 1));
+             CurrentSectorIndex = startSector;
+             _startedFromFirstSector = (startSector == 0);
+@@ -81,6 +84,7 @@ namespace Phosphor94
+             BestTime = LevelProgressManager.GetBestRunTime();
+             RunStarsCollected = 0;
+             RunStarsTotal = 0;
++            _sectorsClearedInRun = 0;
+ 
+             _sectorBuilder.LoadSector(startSector);
+             BeginSectorStarTracking();
+@@ -95,7 +99,7 @@ namespace Phosphor94
+ 
+             State = GameState.Playing;
+             _ui?.ShowHud();
+-            _ui?.ShowBanner(_sectorBuilder.GetSectorTitle(startSector), RetroPalette.PhosphorMain, 1.5f);
++            ShowSectorEntryBanner(startSector);
+             _bezel?.SetPowerLedState(GameState.Playing);
+             _bezel?.PlayBootAnimation();
+             RetroAudioManager.Instance?.SetPausedDuck(false);
+@@ -178,6 +182,7 @@ namespace Phosphor94
+         public void StartNewGame()
+         {
+             if (_isTransitioning) return;
++            CancelPendingRespawn();
+             RetroAudioManager.Instance?.PlayBoot();
+             StartCoroutine(TransitionRoutine(() =>
+             {
+@@ -191,6 +196,7 @@ namespace Phosphor94
+                 _startedFromFirstSector = true;
+                 RunStarsCollected = 0;
+                 RunStarsTotal = 0;
++                _sectorsClearedInRun = 0;
+ 
+                 _sectorBuilder.LoadSector(0);
+                 BeginSectorStarTracking();
+@@ -205,7 +211,7 @@ namespace Phosphor94
+                 State = GameState.Playing;
+                 RetroAudioManager.Instance?.SetPausedDuck(false);
+                 _ui?.ShowHud();
+-                _ui?.ShowBanner(_sectorBuilder.GetSectorTitle(0), RetroPalette.PhosphorMain, 1.5f);
++                ShowSectorEntryBanner(0);
+                 _bezel?.SetPowerLedState(GameState.Playing);
+             }));
+         }
+@@ -220,7 +226,7 @@ namespace Phosphor94
+ 
+         public void PauseGame()
+         {
+-            if (State != GameState.Playing) return;
++            if (State != GameState.Playing || _isRespawning || _isTransitioning) return;
+             State = GameState.Paused;
+             _hitstopActive = false;
+             Time.timeScale = 0f;
+@@ -246,6 +252,7 @@ namespace Phosphor94
+         public void RestartCurrentSector()
+         {
+             if (_isTransitioning) return;
++            CancelPendingRespawn();
+             Time.timeScale = 1f;
+             _hitstopActive = false;
+             _isRespawning = false;
+@@ -270,10 +277,21 @@ namespace Phosphor94
+         public void ReturnToMainMenu()
+         {
+             if (_isTransitioning) return;
++            CancelPendingRespawn();
+             RetroAudioManager.Instance?.PlayUiClick();
+             StartCoroutine(ReturnToMainMenuRoutine());
+         }
+ 
++        private void CancelPendingRespawn()
++        {
++            if (_respawnCoroutine != null)
++            {
++                StopCoroutine(_respawnCoroutine);
++                _respawnCoroutine = null;
++            }
++            _isRespawning = false;
++        }
++
+         private IEnumerator ReturnToMainMenuRoutine()
+         {
+             _isTransitioning = true;
+@@ -315,7 +333,7 @@ namespace Phosphor94
+             if (opened)
+             {
+                 RetroCameraRig.Instance?.Shake(0.14f, 0.14f);
+-                _ui?.ShowBanner("ACCESS GRANTED // GATE OPEN", RetroPalette.PhosphorBright, 1.0f);
++                _ui?.ShowBanner($"CH{channel} ACCESS GRANTED // GATE OPEN", RetroPalette.PhosphorBright, 1.0f);
+             }
+         }
+ 
+@@ -330,12 +348,16 @@ namespace Phosphor94
+         public void OnPlayerDeath()
+         {
+             if (State != GameState.Playing || _isRespawning || _isTransitioning) return;
+-            StartCoroutine(DeathRespawnRoutine());
++            _respawnCoroutine = StartCoroutine(DeathRespawnRoutine());
+         }
+ 
+         private IEnumerator DeathRespawnRoutine()
+         {
+             _isRespawning = true;
++            _hitstopActive = false;
++            _hitstopRemaining = 0f;
++            if (State == GameState.Playing)
++                Time.timeScale = 1f;
+             CrashCount++;
+             _player.SetControlEnabled(false);
+             _player.SetDeadVisual();
+@@ -353,12 +375,17 @@ namespace Phosphor94
+                 yield return null;
+             }
+ 
++            _hitstopActive = false;
++            _hitstopRemaining = 0f;
++            if (State == GameState.Playing)
++                Time.timeScale = 1f;
+             _sectorBuilder.ResetDynamicObjects();
+             _player.ResetForSpawn(_checkpointPos);
+             _player.SetControlEnabled(true);
+             _cameraRig.SnapToTarget();
+             _bezel?.SetPowerLedState(GameState.Playing);
+             _isRespawning = false;
++            _respawnCoroutine = null;
+         }
+ 
+         public void OnSectorCleared()
+@@ -367,6 +394,7 @@ namespace Phosphor94
+ 
+             LevelProgressManager.MarkSectorCleared(CurrentSectorIndex);
+             LevelProgressManager.RecordSectorStars(CurrentSectorIndex, SectorStarsCollected);
++            _sectorsClearedInRun++;
+ 
+             RetroAudioManager.Instance?.PlaySectorClear();
+             _player.SetControlEnabled(false);
+@@ -401,7 +429,7 @@ namespace Phosphor94
+             yield return _ui?.FadeRoutine(1f, 0f, 0.22f);
+ 
+             _player.SetControlEnabled(true);
+-            _ui?.ShowBanner(_sectorBuilder.GetSectorTitle(CurrentSectorIndex), RetroPalette.PhosphorMain, 1.5f);
++            ShowSectorEntryBanner(CurrentSectorIndex);
+             _isTransitioning = false;
+         }
+ 
+@@ -415,17 +443,35 @@ namespace Phosphor94
+             BestTime = LevelProgressManager.GetBestRunTime();
+             if (BestTime < 0f) BestTime = RunTime;
+ 
+-            string rank = ComputeRank(RunTime, CrashCount);
++            string rank = ComputeRank(RunTime, CrashCount, _sectorsClearedInRun);
+             _ui?.ShowEnded(RunTime, CrashCount, RunStarsCollected, RunStarsTotal, BestTime, rank, IsNewBest);
+             _bezel?.SetPowerLedState(GameState.Ended);
+             RetroVfxManager.Instance?.PlaySectorClearBurst(_player.transform.position + Vector3.up * 0.5f);
+         }
+ 
+-        private static string ComputeRank(float time, int crashes)
++        private void ShowSectorEntryBanner(int sectorIndex)
++        {
++            if (_sectorBuilder == null) return;
++            Color accent = RetroPalette.PhosphorMain;
++            switch (_sectorBuilder.GetSectorTheme(sectorIndex))
++            {
++                case SectorTheme.AmberTerminal:
++                    accent = RetroPalette.AmberBright;
++                    break;
++                case SectorTheme.CrimsonAlert:
++                    accent = RetroPalette.CrimsonHazard;
++                    break;
++            }
++            string title = $"S{(sectorIndex + 1):00} // {SectorBuilder.GetStaticSectorShortName(sectorIndex)} [{_sectorBuilder.GetSectorTag(sectorIndex)}]";
++            _ui?.ShowBanner(title, accent, 1.5f);
++        }
++
++        private static string ComputeRank(float time, int crashes, int sectorsCleared)
+         {
+-            if (crashes == 0 && time <= 35f) return "S+";
+-            if (crashes <= 2 && time <= 48f) return "S";
+-            if (crashes <= 6 && time <= 75f) return "A";
++            int s = Mathf.Max(1, sectorsCleared);
++            if (crashes == 0 && time <= s * 14f) return "S+";
++            if (crashes <= s && time <= s * 22f) return "S";
++            if (crashes <= s * 2 + 1 && time <= s * 34f) return "A";
+             return "B";
+         }
+ 
+diff --git a/Assets/Scripts/Core/LevelProgressManager.cs b/Assets/Scripts/Core/LevelProgressManager.cs
+index 14b080a..0b16c5c 100644
+--- a/Assets/Scripts/Core/LevelProgressManager.cs
++++ b/Assets/Scripts/Core/LevelProgressManager.cs
+@@ -125,6 +125,12 @@ namespace Phosphor94
+             }
+         }
+ 
++        public static void UnlockAllSectors()
++        {
++            PlayerPrefs.SetInt(HighestUnlockedKey, Mathf.Max(0, TotalSectors - 1));
++            PlayerPrefs.Save();
++        }
++
+         public static void ResetProgress()
+         {
+             PlayerPrefs.SetInt(HighestUnlockedKey, 0);
+diff --git a/Assets/Scripts/Core/RetroPalette.cs b/Assets/Scripts/Core/RetroPalette.cs
+index 3db2bbb..a5fd4dd 100644
+--- a/Assets/Scripts/Core/RetroPalette.cs
++++ b/Assets/Scripts/Core/RetroPalette.cs
+@@ -18,6 +18,10 @@ namespace Phosphor94
+         public static readonly Color ScreenBg = Hex("#030803");
+         public static readonly Color BgCodeDim = Hex("#0D280D");
+         public static readonly Color BgCodeMid = Hex("#174B17");
++        public static readonly Color BgAmberDim = Hex("#2B1C08");
++        public static readonly Color BgAmberMid = Hex("#52350E");
++        public static readonly Color BgCrimsonDim = Hex("#2A0C0C");
++        public static readonly Color BgCrimsonMid = Hex("#4E1515");
+ 
+         public static readonly Color PhosphorDark = Hex("#1A5C1A");
+         public static readonly Color PhosphorMain = Hex("#33FF33");
+diff --git a/Assets/Scripts/Gameplay/CodeParallaxBackground.cs b/Assets/Scripts/Gameplay/CodeParallaxBackground.cs
+index 1ada41f..5b86bba 100644
+--- a/Assets/Scripts/Gameplay/CodeParallaxBackground.cs
++++ b/Assets/Scripts/Gameplay/CodeParallaxBackground.cs
+@@ -17,6 +17,7 @@ namespace Phosphor94
+         private MeshRenderer _codeRenderer;
+         private Material _gridMat;
+         private Material _codeMat;
++        private SectorTheme _currentTheme = SectorTheme.PhosphorGreen;
+ 
+         private const float GridParallax = 0.15f;
+         private const float CodeParallax = 0.35f;
+@@ -28,6 +29,30 @@ namespace Phosphor94
+ 
+             BuildLayer("Bg_GridLayer", _gridTexture, -50, new Vector2(40f, 24f), 4f, RetroPalette.WithAlpha(RetroPalette.BgCodeMid, 0.24f), out _gridRenderer, out _gridMat);
+             BuildLayer("Bg_CodeLayer", _codeTexture, -40, new Vector2(40f, 24f), 8f, RetroPalette.WithAlpha(RetroPalette.BgCodeMid, 0.34f), out _codeRenderer, out _codeMat);
++            ApplyTheme(_currentTheme);
++        }
++
++        public void ApplyTheme(SectorTheme theme)
++        {
++            _currentTheme = theme;
++            Color mid;
++            switch (theme)
++            {
++                case SectorTheme.AmberTerminal:
++                    mid = RetroPalette.BgAmberMid;
++                    break;
++                case SectorTheme.CrimsonAlert:
++                    mid = RetroPalette.BgCrimsonMid;
++                    break;
++                default:
++                    mid = RetroPalette.BgCodeMid;
++                    break;
++            }
++
++            if (_gridMat != null)
++                _gridMat.color = RetroPalette.WithAlpha(mid, 0.24f);
++            if (_codeMat != null)
++                _codeMat.color = RetroPalette.WithAlpha(mid, 0.34f);
+         }
+ 
+         private void OnDestroy()
+diff --git a/Assets/Scripts/Gameplay/DoorSwitch.cs b/Assets/Scripts/Gameplay/DoorSwitch.cs
+index b656248..f7d5a42 100644
+--- a/Assets/Scripts/Gameplay/DoorSwitch.cs
++++ b/Assets/Scripts/Gameplay/DoorSwitch.cs
+@@ -26,12 +26,17 @@ namespace Phosphor94
+             if (_sr != null)
+             {
+                 _sr.sprite = _offSprite;
+-                _sr.color = RetroPalette.AmberAccent;
++                _sr.color = GetChannelBaseColor();
+             }
+ 
+             IsActivated = false;
+         }
+ 
++        private Color GetChannelBaseColor()
++        {
++            return _channel == 0 ? RetroPalette.AmberAccent : RetroPalette.CrimsonHazard;
++        }
++
+         private void Update()
+         {
+             if (IsActivated) return;
+@@ -42,7 +47,7 @@ namespace Phosphor94
+             if (_sr != null)
+             {
+                 float pulse = (Mathf.Sin(Time.time * 5.2f + _bobSeed) + 1f) * 0.5f;
+-                _sr.color = Color.Lerp(RetroPalette.AmberAccent, RetroPalette.AmberBright, pulse);
++                _sr.color = Color.Lerp(GetChannelBaseColor(), RetroPalette.AmberBright, pulse);
+             }
+         }
+ 
+diff --git a/Assets/Scripts/Gameplay/RetroPlayerController.cs b/Assets/Scripts/Gameplay/RetroPlayerController.cs
+index f3a8521..40f1a37 100644
+--- a/Assets/Scripts/Gameplay/RetroPlayerController.cs
++++ b/Assets/Scripts/Gameplay/RetroPlayerController.cs
+@@ -62,6 +62,8 @@ namespace Phosphor94
+ 
+         private bool _isGrounded;
+         private bool _wasGrounded;
++        private bool _isRestingOnGround;
++        private MovingPlatform _standingPlatform;
+         private int _wallDir; // -1 left wall, +1 right wall, 0 none
+         private bool _isWallSliding;
+         private int _facingDir = 1;
+@@ -98,6 +100,7 @@ namespace Phosphor94
+         private int _afterimageIndex;
+         private bool _isDead;
+         private readonly Collider2D[] _hitBuffer = new Collider2D[8];
++        private readonly RaycastHit2D[] _castBuffer = new RaycastHit2D[8];
+         private ContactFilter2D _groundFilter;
+ 
+         private void Awake()
+@@ -105,6 +108,15 @@ namespace Phosphor94
+             _rb = GetComponent<Rigidbody2D>();
+             _col = GetComponent<BoxCollider2D>();
+ 
++            if (_col != null && _col.edgeRadius < 0.001f)
++            {
++                const float cornerRadius = 0.04f;
++                _col.size = new Vector2(
++                    Mathf.Max(0.1f, _col.size.x - cornerRadius * 2f),
++                    Mathf.Max(0.1f, _col.size.y - cornerRadius * 2f));
++                _col.edgeRadius = cornerRadius;
++            }
++
+             _rb.bodyType = RigidbodyType2D.Dynamic;
+             _rb.gravityScale = 0f; // Explicit precision gravity in FixedUpdate
+             _rb.freezeRotation = true;
+@@ -208,7 +220,19 @@ namespace Phosphor94
+         {
+             _isDead = false;
+             transform.position = spawnPos;
++            _rb.position = new Vector2(spawnPos.x, spawnPos.y);
+             _rb.linearVelocity = Vector2.zero;
++            _moveInput = Vector2.zero;
++            _jumpHeld = false;
++            _jumpPressedBuffered = false;
++            _jumpReleasedThisFrame = false;
++            _dashPressedBuffered = false;
++            _isGrounded = false;
++            _wasGrounded = false;
++            _isRestingOnGround = false;
++            _wallDir = 0;
++            _lastWallDir = 0;
++            _facingDir = 1;
+             _dashTimer = 0f;
+             _dashCooldownTimer = 0f;
+             _coyoteTimer = 0f;
+@@ -216,6 +240,7 @@ namespace Phosphor94
+             _jumpBufferTimer = 0f;
+             _wallJumpLockTimer = 0f;
+             _isWallSliding = false;
++            _standingPlatform = null;
+             _canDash = true;
+             _prevCanDash = true;
+             _dashRestoreFlashTimer = 0f;
+@@ -227,6 +252,8 @@ namespace Phosphor94
+             }
+             _col.enabled = true;
+             _rb.simulated = true;
++            _rb.WakeUp();
++            Physics2D.SyncTransforms();
+             ApplySpriteColor();
+         }
+ 
+@@ -377,6 +404,12 @@ namespace Phosphor94
+ 
+             Vector2 vel = _rb.linearVelocity;
+ 
++            bool willGroundJump = _jumpBufferTimer > 0f && _coyoteTimer > 0f && IsControlEnabled;
++            if (_isGrounded && _standingPlatform != null && _dashTimer <= 0f && !willGroundJump)
++            {
++                _rb.position += _standingPlatform.StepDelta;
++            }
++
+             if (_dashTimer > 0f)
+             {
+                 _dashTimer -= Time.fixedDeltaTime;
+@@ -460,17 +493,24 @@ namespace Phosphor94
+                              ((_wallDir > 0 && _moveInput.x > 0.05f) || (_wallDir < 0 && _moveInput.x < -0.05f));
+ 
+             // Gravity
+-            float grav = _gravity;
+-            if (Mathf.Abs(vel.y) < _apexThreshold && !_isGrounded)
++            if (_isGrounded && _isRestingOnGround && vel.y <= 0f)
+             {
+-                grav *= _apexGravityMult;
++                vel.y = 0f;
+             }
+-            else if (vel.y < 0f)
++            else
+             {
+-                grav *= _fallGravityMult;
+-            }
++                float grav = _gravity;
++                if (Mathf.Abs(vel.y) < _apexThreshold && !_isGrounded)
++                {
++                    grav *= _apexGravityMult;
++                }
++                else if (vel.y < 0f)
++                {
++                    grav *= _fallGravityMult;
++                }
+ 
+-            vel.y -= grav * Time.fixedDeltaTime;
++                vel.y -= grav * Time.fixedDeltaTime;
++            }
+ 
+             if (_isWallSliding)
+             {
+@@ -545,15 +585,67 @@ namespace Phosphor94
+         {
+             _wasGrounded = _isGrounded;
+             Bounds b = _col.bounds;
++            float effRadiusX = Mathf.Max(0f, (_col.size.x * 0.5f + _col.edgeRadius) * Mathf.Abs(transform.lossyScale.x) - b.extents.x);
++            float effRadiusY = Mathf.Max(0f, (_col.size.y * 0.5f + _col.edgeRadius) * Mathf.Abs(transform.lossyScale.y) - b.extents.y);
++            float outerMinX = b.min.x - effRadiusX;
++            float outerMaxX = b.max.x + effRadiusX;
++            float outerMinY = b.min.y - effRadiusY;
++            float outerWidth = b.size.x + effRadiusX * 2f;
++            float outerHeight = b.size.y + effRadiusY * 2f;
++
+             _groundFilter.layerMask = _groundMask;
+             _groundFilter.useLayerMask = true;
+             _groundFilter.useTriggers = false;
+ 
+             // Ground check directly under feet (strictly ignoring triggers!)
+-            Vector2 groundOrigin = new Vector2(b.center.x, b.min.y - 0.05f);
+-            Vector2 groundSize = new Vector2(b.size.x * 0.86f, 0.10f);
++            Vector2 groundOrigin = new Vector2(b.center.x, outerMinY - 0.05f);
++            Vector2 groundSize = new Vector2(outerWidth * 0.86f, 0.10f);
+             int groundCount = Physics2D.OverlapBox(groundOrigin, groundSize, 0f, _groundFilter, _hitBuffer);
+-            _isGrounded = groundCount > 0 && _rb.linearVelocity.y <= 0.15f;
++            bool groundedHit = false;
++            MovingPlatform foundPlatform = null;
++            for (int i = 0; i < groundCount; i++)
++            {
++                Collider2D col = _hitBuffer[i];
++                if (col == null) continue;
++                if (col.usedByEffector)
++                {
++                    if (outerMinY < col.bounds.max.y - 0.24f)
++                        continue;
++                }
++                groundedHit = true;
++                MovingPlatform mp = col.GetComponent<MovingPlatform>();
++                if (mp != null)
++                    foundPlatform = mp;
++            }
++            _isGrounded = groundedHit && _rb.linearVelocity.y <= 0.15f;
++            _isRestingOnGround = false;
++            if (_isGrounded)
++            {
++                float highestSurfaceTopY = float.NegativeInfinity;
++                int castCount = Physics2D.BoxCast(
++                    new Vector2(b.center.x, outerMinY + 0.05f),
++                    new Vector2(outerWidth * 0.86f, 0.02f),
++                    0f,
++                    Vector2.down,
++                    _groundFilter,
++                    _castBuffer,
++                    0.14f);
++                for (int i = 0; i < castCount; i++)
++                {
++                    RaycastHit2D hit = _castBuffer[i];
++                    if (hit.collider == null || hit.normal.y <= 0.5f || hit.distance <= 0f) continue;
++                    if (hit.collider.usedByEffector && outerMinY < hit.collider.bounds.max.y - 0.24f)
++                        continue;
++                    if (hit.point.y > highestSurfaceTopY)
++                        highestSurfaceTopY = hit.point.y;
++                }
++
++                if (!float.IsNegativeInfinity(highestSurfaceTopY) && (outerMinY - highestSurfaceTopY <= 0.025f))
++                {
++                    _isRestingOnGround = true;
++                }
++            }
++            _standingPlatform = _isGrounded ? foundPlatform : null;
+ 
+             if (_isGrounded)
+             {
+@@ -575,10 +667,10 @@ namespace Phosphor94
+                 }
+             }
+ 
+-            // Wall check left & right (strictly ignoring triggers!)
+-            Vector2 sideSize = new Vector2(0.09f, b.size.y * 0.74f);
+-            bool hitRight = Physics2D.OverlapBox(new Vector2(b.max.x + 0.05f, b.center.y), sideSize, 0f, _groundFilter, _hitBuffer) > 0;
+-            bool hitLeft = Physics2D.OverlapBox(new Vector2(b.min.x - 0.05f, b.center.y), sideSize, 0f, _groundFilter, _hitBuffer) > 0;
++            // Wall check left & right (strictly ignoring triggers and one-way platforms!)
++            Vector2 sideSize = new Vector2(0.09f, outerHeight * 0.74f);
++            bool hitRight = HasSolidWall(new Vector2(outerMaxX + 0.05f, b.center.y), sideSize);
++            bool hitLeft = HasSolidWall(new Vector2(outerMinX - 0.05f, b.center.y), sideSize);
+ 
+             _wallDir = hitRight ? 1 : (hitLeft ? -1 : 0);
+             if (_wallDir != 0 && !_isGrounded)
+@@ -588,6 +680,18 @@ namespace Phosphor94
+             }
+         }
+ 
++        private bool HasSolidWall(Vector2 origin, Vector2 size)
++        {
++            int count = Physics2D.OverlapBox(origin, size, 0f, _groundFilter, _hitBuffer);
++            for (int i = 0; i < count; i++)
++            {
++                Collider2D col = _hitBuffer[i];
++                if (col == null || col.usedByEffector) continue;
++                return true;
++            }
++            return false;
++        }
++
+         private void SetSquash(float sx, float sy)
+         {
+             _visualScale = new Vector3(sx, sy, 1f);
+diff --git a/Assets/Scripts/Gameplay/SectorBuilder.cs b/Assets/Scripts/Gameplay/SectorBuilder.cs
+index 347ff0d..ff8f8bf 100644
+--- a/Assets/Scripts/Gameplay/SectorBuilder.cs
++++ b/Assets/Scripts/Gameplay/SectorBuilder.cs
+@@ -3,16 +3,27 @@ using UnityEngine;
+ 
+ namespace Phosphor94
+ {
++    public enum SectorTheme
++    {
++        PhosphorGreen,
++        AmberTerminal,
++        CrimsonAlert
++    }
++
+     public struct SectorDefinition
+     {
+         public string CodeName;
+         public string DisplayTitle;
++        public string ArchetypeTag;
++        public SectorTheme Theme;
+         public string[] Rows;
+ 
+-        public SectorDefinition(string codeName, string displayTitle, string[] rows)
++        public SectorDefinition(string codeName, string displayTitle, string archetypeTag, SectorTheme theme, string[] rows)
+         {
+             CodeName = codeName;
+             DisplayTitle = displayTitle;
++            ArchetypeTag = archetypeTag;
++            Theme = theme;
+             Rows = rows;
+         }
+     }
+@@ -25,6 +36,8 @@ namespace Phosphor94
+         [SerializeField] private Sprite _solidBodySprite;
+         [SerializeField] private Sprite _codeBlockASprite;
+         [SerializeField] private Sprite _codeBlockBSprite;
++        [SerializeField] private Sprite _oneWayPlatformSprite;
++        [SerializeField] private Sprite _movingPlatformSprite;
+         [SerializeField] private Sprite _crumbleSprite;
+         [SerializeField] private Sprite _crumbleWarnSprite;
+         [SerializeField] private Sprite _bounceIdleSprite;
+@@ -53,10 +66,14 @@ namespace Phosphor94
+         public int SectorCount => Sectors.Length;
+         public string GetSectorTitle(int index) => GetStaticSectorTitle(index);
+         public string GetSectorCode(int index) => GetStaticSectorCode(index);
++        public string GetSectorTag(int index) => GetStaticSectorTag(index);
++        public SectorTheme GetSectorTheme(int index) => GetStaticSectorTheme(index);
+ 
+         public static int TotalSectors => Sectors.Length;
+         public static string GetStaticSectorCode(int index) => Sectors[Mathf.Clamp(index, 0, Sectors.Length - 1)].CodeName;
+         public static string GetStaticSectorTitle(int index) => Sectors[Mathf.Clamp(index, 0, Sectors.Length - 1)].DisplayTitle;
++        public static string GetStaticSectorTag(int index) => Sectors[Mathf.Clamp(index, 0, Sectors.Length - 1)].ArchetypeTag;
++        public static SectorTheme GetStaticSectorTheme(int index) => Sectors[Mathf.Clamp(index, 0, Sectors.Length - 1)].Theme;
+ 
+         public static string GetStaticSectorShortName(int index)
+         {
+@@ -77,18 +94,22 @@ namespace Phosphor94
+         private readonly List<LightningGate> _lightningGates = new List<LightningGate>();
+         private readonly List<PatrolSaw> _patrolSaws = new List<PatrolSaw>();
+         private readonly List<SecurityDoor> _securityDoors = new List<SecurityDoor>();
++        private readonly List<MovingPlatform> _movingPlatforms = new List<MovingPlatform>();
+         private int _groundLayer;
+         private int _hazardLayer;
+ 
+         // Legend:
+         // '#' = Solid tile (auto top/body/code block)
++        // '-' = One-way jump-through platform
++        // 'M' = Horizontal moving platform (merged; auto-scans up to 4 tiles)
++        // 'V' = Vertical moving elevator (merged; auto-scans up to 4 tiles)
+         // 'C' = Crumble platform
+         // 'B' = Bounce pad (JMP^)
+         // 'D' = Dash refresh node ([+])
+         // '^' 'v' '<' '>' = Directional crimson hazard spikes
+         // 'Z' / 'z' = Vertical LightningGate (merged; 'z' = phase B)
+         // 'H' / 'h' = Horizontal LightningGate (merged; 'h' = phase B)
+-        // 'L' / 'R' = PulseTurret shooting left / right
++        // 'L' / 'R' / 'U' / 'N' = PulseTurret shooting left / right / up / down
+         // 'O' / 'I' = PatrolSaw horizontal / vertical (auto-scans up to 3 tiles)
+         // 'G' / 'X' = SecurityDoor channel 0 / channel 1 (merged)
+         // 'P' / 'Q' = DoorSwitch channel 0 / channel 1
+@@ -100,7 +121,7 @@ namespace Phosphor94
+         private static readonly SectorDefinition[] Sectors =
+         {
+             // SECTOR 01: 48 x 16 — Intro w/ stars, vertical lightning gate, switch+door, turret, bounce, crumble, dash, exit
+-            new SectorDefinition("01_BOOT_SECTOR", "SECTOR 01 // BOOT_SECTOR", new[]
++            new SectorDefinition("01_BOOT_SECTOR", "SECTOR 01 // BOOT_SECTOR", "BOOT", SectorTheme.PhosphorGreen, new[]
+             {
+                 "################################################",
+                 "#..................................#...........#",
+@@ -121,7 +142,7 @@ namespace Phosphor94
+             }),
+ 
+             // SECTOR 02: 52 x 18 — Patrol saw, wall-jump shaft w/ HHH gate, turret vault w/ switch+bounce, alternating Z/z gates, 3 stars
+-            new SectorDefinition("02_STACK_OVERFLOW", "SECTOR 02 // STACK_OVERFLOW", new[]
++            new SectorDefinition("02_STACK_OVERFLOW", "SECTOR 02 // STACK_OVERFLOW", "RUN", SectorTheme.PhosphorGreen, new[]
+             {
+                 "####################################################",
+                 "#..................................#...............#",
+@@ -144,7 +165,7 @@ namespace Phosphor94
+             }),
+ 
+             // SECTOR 03: 56 x 18 — Vertical saw, wall-jump chimney w/ side spike & HHH, turret-guarded switch deck, alternating Z/z + horizontal saw, 3 stars
+-            new SectorDefinition("03_KERNEL_PANIC", "SECTOR 03 // KERNEL_PANIC", new[]
++            new SectorDefinition("03_KERNEL_PANIC", "SECTOR 03 // KERNEL_PANIC", "GAUNTLET", SectorTheme.PhosphorGreen, new[]
+             {
+                 "########################################################",
+                 "#......................................#...............#",
+@@ -164,6 +185,157 @@ namespace Phosphor94
+                 "#####..................................#...............#",
+                 "#####^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^#",
+                 "########################################################"
++            }),
++
++            // SECTOR 04: 32 x 32 — Vertical climbing tower: one-way platforms, MM shuttle, B bounce through -, VV elevator through HHHH, P/GGG exit
++            new SectorDefinition("04_MEMORY_TOWER", "SECTOR 04 // MEMORY_TOWER", "ASCENT", SectorTheme.AmberTerminal, new[]
++            {
++                "################################",
++                "#.......................#......#",
++                "#.......................#......#",
++                "#.......................#......#",
++                "#..*....................G......#",
++                "#..---..................G......#",
++                "#.......................G......#",
++                "#..........P....Z.......G..E...#",
++                "########..####..##-----#########",
++                "#..............................#",
++                "#...............*..............#",
++                "#...................B..........#",
++                "#..................####----#####",
++                "#...............D..............#",
++                "#..............................#",
++                "#.....K..................B.....#",
++                "#....#####.....MM.....##########",
++                "#..............................#",
++                "#..............................#",
++                "#HHHH..........................#",
++                "#.VV...........................#",
++                "#..............................#",
++                "#..............................#",
++                "#............................*.#",
++                "#..............................#",
++                "#...K.....O....................#",
++                "#######..#####..#####..#-----###",
++                "#..............................#",
++                "#............MM................#",
++                "#..S......................B....#",
++                "#########^^^^^^^^^##############",
++                "################################"
++            }),
++
++            // SECTOR 05: 58 x 18 — High-tempo aerial dash matrix over spike abyss: chained D nodes, C crumble, MM shuttle, B bounce, alternating Z/z
++            new SectorDefinition("05_DASH_MATRIX", "SECTOR 05 // DASH_MATRIX", "AERIAL", SectorTheme.CrimsonAlert, new[]
++            {
++                "##########################################################",
++                "#........................................................#",
++                "#........................................................#",
++                "#........................................................#",
++                "#........................................................#",
++                "#...............................................*........#",
++                "#.............................................Z...z......#",
++                "#............*..............*.................Z...z......#",
++                "#..........................................D..Z...z......#",
++                "#.........................Z......z............Z.D.z......#",
++                "#............D............Z......z............Z...z...E..#",
++                "#........D..........K.....Z......z....K.B.....Z...z.######",
++                "#..S...........CC.######...MM.....CC.######..............#",
++                "######............######.............######..............#",
++                "######............######.............######..............#",
++                "######............######.............######..............#",
++                "######^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^######",
++                "##########################################################"
++            }),
++
++            // SECTOR 06: 54 x 22 — Dual-channel vault: lower wing (O saw + N down-turret + P/GGG), upper wing (MM + Z/z + L turret + Q/XXX), one-way return shafts
++            new SectorDefinition("06_FIREWALL_VAULT", "SECTOR 06 // FIREWALL_VAULT", "PUZZLE", SectorTheme.AmberTerminal, new[]
++            {
++                "######################################################",
++                "#........................................#....#......#",
++                "#........................................#....#......#",
++                "#.........*.............*Z...z...........#....#......#",
++                "#........................Z...z...........#....#......#",
++                "#........................Z...z....Q...L#.#....#......#",
++                "#........................Z...z...#####...#....#......#",
++                "#.......####---#####...MM..#####----###..#....#......#",
++                "#........................................G....X......#",
++                "#........................................G....X......#",
++                "#..S.........B.......K...................G....X...E..#",
++                "##########..#################-----###----#############",
++                "#......................N.................#...........#",
++                "#........................................#...........#",
++                "#..............................B.........#...........#",
++                "#.............................----.......#...........#",
++                "#........................................#...........#",
++                "#.........................*..............#...........#",
++                "#................O............B..P.......#...........#",
++                "##########################################...........#",
++                "##########################################...........#",
++                "######################################################"
++            }),
++
++            // SECTOR 07: 36 x 32 — Gravity shaft descent (top-left start, safe solid floor below) & rebound escape (B + VV + wall-jump chimney -> top-right E)
++            new SectorDefinition("07_GRAVITY_SHAFT", "SECTOR 07 // GRAVITY_SHAFT", "DESCENT", SectorTheme.CrimsonAlert, new[]
++            {
++                "####################################",
++                "#..................................#",
++                "#..................................#",
++                "#...S..............................#",
++                "#######............................#",
++                "#..................................#",
++                "#..----.......................E....#",
++                "#..HHHH............##...############",
++                "#..................##...#..........#",
++                "#.....----.........##...#..........#",
++                "#.........<#.......##...#..........#",
++                "#..D...............#*...#..........#",
++                "#..----....*.......##...#..........#",
++                "#......hhhh........##---#..........#",
++                "#..................##...#..........#",
++                "#..----...<#.......##...#..........#",
++                "#..................##...#..........#",
++                "#..D...............#........########",
++                "#..----............#...............#",
++                "#..HHHH............................#",
++                "#..................................#",
++                "#......----..............VV........#",
++                "#.........<#.......................#",
++                "#..D...............................#",
++                "#..----............................#",
++                "#.................*................#",
++                "#....................----...########",
++                "#..................................#",
++                "#..................................#",
++                "#...............K......B...........#",
++                "####################################",
++                "####################################"
++            }),
++
++            // SECTOR 08: 64 x 22 — Grand finale: MM/C + U up-turret -> dual-channel P/G + Q/X (VV upper + B lower) -> full-speed aerial D + Z/z sprint
++            new SectorDefinition("08_MAINFRAME_CORE", "SECTOR 08 // MAINFRAME_CORE", "FINALE", SectorTheme.CrimsonAlert, new[]
++            {
++                "################################################################",
++                "#.......................................#.#....................#",
++                "#.......................................#.#....................#",
++                "#............................*..........#.#....................#",
++                "#.....................................L##.#....................#",
++                "#..................................Q....#.#....................#",
++                "#.........................######.----.###.#....................#",
++                "#.......................................#.#....................#",
++                "#.......................................G.X....................#",
++                "#......................VV...............G.X...........*........#",
++                "#.......................................G.X.......D...Z...z....#",
++                "#...................K...................G.X.K.........Z...z..E.#",
++                "#..*.............#####.....----.........#####..CC.....Z.D.z.####",
++                "#.......................................#.............Z...z....#",
++                "#..........................-----........#.............Z...z....#",
++                "#.......................................#......................#",
++                "#..S....MM.....CC.#####.................#......................#",
++                "######............######...B...O...P....#......................#",
++                "######............#######################......................#",
++                "######........U...#######################......................#",
++                "######^^^^^^^^^##########################^^^^^^^^^^^^^^^^^^^^###",
++                "################################################################"
+             })
+         };
+ 
+@@ -195,6 +367,16 @@ namespace Phosphor94
+                 new Vector3(width, height, 10f)
+             );
+ 
++            Transform solidTilesRoot = new GameObject("SolidTilesRoot").transform;
++            solidTilesRoot.SetParent(_levelRoot, false);
++            solidTilesRoot.gameObject.layer = _groundLayer;
++            Rigidbody2D solidRb = solidTilesRoot.gameObject.AddComponent<Rigidbody2D>();
++            solidRb.bodyType = RigidbodyType2D.Static;
++            CompositeCollider2D solidComposite = solidTilesRoot.gameObject.AddComponent<CompositeCollider2D>();
++            solidComposite.geometryType = CompositeCollider2D.GeometryType.Polygons;
++            solidComposite.generationType = CompositeCollider2D.GenerationType.Manual;
++            solidComposite.vertexDistance = 0.0005f;
++
+             bool[,] consumed = new bool[height, width];
+             int starCounter = 0;
+             int turretCounter = 0;
+@@ -215,7 +397,41 @@ namespace Phosphor94
+                         case '#':
+                         {
+                             bool hasAbove = (r > 0 && c < rows[r - 1].Length && rows[r - 1][c] == '#');
+-                            SpawnSolidTile(pos, c, r, hasAbove);
++                            SpawnSolidTile(solidTilesRoot, pos, c, r, hasAbove);
++                            break;
++                        }
++                        case '-':
++                        {
++                            int len = 0;
++                            while (c + len < row.Length && row[c + len] == '-' && !consumed[r, c + len])
++                            {
++                                consumed[r, c + len] = true;
++                                len++;
++                            }
++                            float centerX = c + (len - 1) * 0.5f;
++                            SpawnOneWayPlatform(new Vector3(centerX, worldY, 0f), len);
++                            break;
++                        }
++                        case 'M':
++                        {
++                            int len = 0;
++                            while (c + len < row.Length && row[c + len] == 'M' && !consumed[r, c + len])
++                            {
++                                consumed[r, c + len] = true;
++                                len++;
++                            }
++                            SpawnMovingPlatform(rows, r, c, worldY, len, horizontal: true);
++                            break;
++                        }
++                        case 'V':
++                        {
++                            int len = 0;
++                            while (c + len < row.Length && row[c + len] == 'V' && !consumed[r, c + len])
++                            {
++                                consumed[r, c + len] = true;
++                                len++;
++                            }
++                            SpawnMovingPlatform(rows, r, c, worldY, len, horizontal: false);
+                             break;
+                         }
+                         case 'C':
+@@ -300,6 +516,12 @@ namespace Phosphor94
+                         case 'R':
+                             SpawnTurret(pos, Vector2.right, (turretCounter++) * 0.65f);
+                             break;
++                        case 'U':
++                            SpawnTurret(pos, Vector2.up, (turretCounter++) * 0.65f);
++                            break;
++                        case 'N':
++                            SpawnTurret(pos, Vector2.down, (turretCounter++) * 0.65f);
++                            break;
+                         case 'O':
+                             SpawnPatrolSaw(rows, r, c, worldY, horizontal: true);
+                             break;
+@@ -328,6 +550,8 @@ namespace Phosphor94
+                 }
+             }
+ 
++            solidComposite.GenerateGeometry();
++
+             SectorStarCount = starCounter;
+ 
+             // Build clean safety borders so player can never leave world bounds
+@@ -335,6 +559,8 @@ namespace Phosphor94
+             {
+                 RetroCameraRig.Instance.SetLevelBounds(CurrentBounds);
+             }
++
++            FindAnyObjectByType<CodeParallaxBackground>()?.ApplyTheme(def.Theme);
+         }
+ 
+         public bool UnlockDoorChannel(int channel)
+@@ -389,6 +615,12 @@ namespace Phosphor94
+                 if (_patrolSaws[i] != null)
+                     _patrolSaws[i].ResetImmediate();
+             }
++
++            for (int i = 0; i < _movingPlatforms.Count; i++)
++            {
++                if (_movingPlatforms[i] != null)
++                    _movingPlatforms[i].ResetImmediate();
++            }
+         }
+ 
+         private void ClearCurrentLevel()
+@@ -400,6 +632,7 @@ namespace Phosphor94
+             _lightningGates.Clear();
+             _patrolSaws.Clear();
+             _securityDoors.Clear();
++            _movingPlatforms.Clear();
+             SectorStarCount = 0;
+ 
+             if (_levelRoot != null)
+@@ -409,10 +642,10 @@ namespace Phosphor94
+             }
+         }
+ 
+-        private void SpawnSolidTile(Vector3 pos, int c, int r, bool hasAbove)
++        private void SpawnSolidTile(Transform solidTilesRoot, Vector3 pos, int c, int r, bool hasAbove)
+         {
+             GameObject go = new GameObject($"Tile_{c}_{r}");
+-            go.transform.SetParent(_levelRoot, false);
++            go.transform.SetParent(solidTilesRoot, false);
+             go.transform.localPosition = pos;
+             go.layer = _groundLayer;
+ 
+@@ -432,6 +665,7 @@ namespace Phosphor94
+ 
+             BoxCollider2D col = go.AddComponent<BoxCollider2D>();
+             col.size = Vector2.one;
++            col.compositeOperation = Collider2D.CompositeOperation.Merge;
+         }
+ 
+         private void SpawnCrumbleTile(Vector3 pos)
+@@ -548,9 +782,108 @@ namespace Phosphor94
+             _exits.Add(exit);
+         }
+ 
++        private void SpawnOneWayPlatform(Vector3 centerPos, int len)
++        {
++            GameObject go = new GameObject(len > 1 ? $"OneWayPlatform_{len}" : "OneWayPlatform");
++            go.transform.SetParent(_levelRoot, false);
++            go.transform.localPosition = centerPos;
++            go.layer = _groundLayer;
++
++            Sprite tileSprite = _oneWayPlatformSprite != null ? _oneWayPlatformSprite : _solidTopSprite;
++            float startX = -(len - 1) * 0.5f;
++            for (int i = 0; i < len; i++)
++            {
++                GameObject tile = new GameObject($"Tile_{i}");
++                tile.transform.SetParent(go.transform, false);
++                tile.transform.localPosition = new Vector3(startX + i, 0f, 0f);
++                SpriteRenderer sr = tile.AddComponent<SpriteRenderer>();
++                sr.sprite = tileSprite;
++                sr.sortingOrder = 2;
++            }
++
++            BoxCollider2D col = go.AddComponent<BoxCollider2D>();
++            col.size = new Vector2(len, 0.30f);
++            col.offset = new Vector2(0f, 0.35f);
++            col.usedByEffector = true;
++
++            PlatformEffector2D eff = go.AddComponent<PlatformEffector2D>();
++            eff.useOneWay = true;
++            eff.surfaceArc = 160f;
++            eff.useColliderMask = false;
++        }
++
++        private static bool IsMovingPlatformBlocker(string[] rows, int r, int c)
++        {
++            if (r < 0 || r >= rows.Length) return true;
++            if (c < 0 || c >= rows[r].Length) return true;
++            char ch = rows[r][c];
++            return ch == '#' || ch == 'L' || ch == 'R' || ch == 'U' || ch == 'N' ||
++                   ch == 'G' || ch == 'X' || ch == '^' || ch == 'v' || ch == '<' || ch == '>';
++        }
++
++        private void SpawnMovingPlatform(string[] rows, int r, int c, int worldY, int len, bool horizontal)
++        {
++            int minOffset = 0;
++            int maxOffset = 0;
++            if (horizontal)
++            {
++                for (int d = 1; d <= 4; d++)
++                {
++                    if (IsMovingPlatformBlocker(rows, r, c - d)) break;
++                    minOffset = -d;
++                }
++                for (int d = 1; d <= 4; d++)
++                {
++                    if (IsMovingPlatformBlocker(rows, r, c + len - 1 + d)) break;
++                    maxOffset = d;
++                }
++            }
++            else
++            {
++                for (int d = 1; d <= 4; d++)
++                {
++                    bool blocked = false;
++                    for (int i = 0; i < len; i++)
++                    {
++                        if (IsMovingPlatformBlocker(rows, r - d, c + i)) { blocked = true; break; }
++                    }
++                    if (blocked) break;
++                    maxOffset = d; // row up = worldY + d
++                }
++                for (int d = 1; d <= 4; d++)
++                {
++                    bool blocked = false;
++                    for (int i = 0; i < len; i++)
++                    {
++                        if (IsMovingPlatformBlocker(rows, r + d, c + i)) { blocked = true; break; }
++                    }
++                    if (blocked) break;
++                    minOffset = -d; // row down = worldY - d
++                }
++            }
++
++            float centerX = c + (len - 1) * 0.5f;
++            Vector3 pointA = horizontal
++                ? new Vector3(centerX + minOffset, worldY, 0f)
++                : new Vector3(centerX, worldY + minOffset, 0f);
++            Vector3 pointB = horizontal
++                ? new Vector3(centerX + maxOffset, worldY, 0f)
++                : new Vector3(centerX, worldY + maxOffset, 0f);
++
++            GameObject go = new GameObject($"MovingPlatform_{(horizontal ? "H" : "V")}_{len}");
++            go.transform.SetParent(_levelRoot, false);
++            go.transform.position = pointA;
++            go.layer = _groundLayer;
++
++            MovingPlatform mp = go.AddComponent<MovingPlatform>();
++            mp.Configure(pointA, pointB, len, _movingPlatformSprite != null ? _movingPlatformSprite : _solidTopSprite, 2.6f);
++            _movingPlatforms.Add(mp);
++        }
++
+         private void SpawnTurret(Vector3 pos, Vector2 fireDir, float phaseOffset)
+         {
+-            GameObject go = new GameObject($"PulseTurret_{(fireDir.x < 0 ? "L" : "R")}");
++            string dirTag = fireDir.x < -0.5f ? "L" : (fireDir.x > 0.5f ? "R" : (fireDir.y > 0.5f ? "U" : "D"));
++            GameObject go = new GameObject($"PulseTurret_{dirTag}");
+             go.transform.SetParent(_levelRoot, false);
+             go.transform.localPosition = pos;
+             go.layer = _groundLayer;
+@@ -589,7 +922,7 @@ namespace Phosphor94
+             if (r < 0 || r >= rows.Length) return true;
+             if (c < 0 || c >= rows[r].Length) return true;
+             char ch = rows[r][c];
+-            return ch == '#' || ch == 'L' || ch == 'R' || ch == 'G' || ch == 'X';
++            return ch == '#' || ch == 'L' || ch == 'R' || ch == 'U' || ch == 'N' || ch == 'G' || ch == 'X';
+         }
+ 
+         private void SpawnPatrolSaw(string[] rows, int r, int c, int worldY, bool horizontal)
+diff --git a/Assets/Scripts/UI/MainMenuController.cs b/Assets/Scripts/UI/MainMenuController.cs
+index 4648c7b..3a8ba94 100644
+--- a/Assets/Scripts/UI/MainMenuController.cs
++++ b/Assets/Scripts/UI/MainMenuController.cs
+@@ -43,6 +43,8 @@ namespace Phosphor94
+         [Header("Level Select Elements")]
+         [SerializeField] private Text _levelSelectHeaderText;
+         [SerializeField] private Text _levelFeedbackText;
++        [SerializeField] private Button _prevPageButton;
++        [SerializeField] private Button _nextPageButton;
+         [SerializeField] private Button _levelBackButton;
+         [SerializeField] private LevelRowWidgets[] _levelRows;
+         [SerializeField] private Sprite _playIconSprite;
+@@ -60,6 +62,8 @@ namespace Phosphor94
+         [SerializeField] private Text _crtToggleLabel;
+         [SerializeField] private Button _shakeToggleButton;
+         [SerializeField] private Text _shakeToggleLabel;
++        [SerializeField] private Button _unlockAllButton;
++        [SerializeField] private Text _unlockAllLabel;
+         [SerializeField] private Button _resetProgressButton;
+         [SerializeField] private Text _resetProgressLabel;
+         [SerializeField] private Button _settingsBackButton;
+@@ -68,9 +72,13 @@ namespace Phosphor94
+         [SerializeField] private Image _fadeOverlay;
+         [SerializeField] private MonitorBezelController _bezel;
+ 
++        private const int RowsPerPage = 4;
++        private int _currentPage = 0;
++
+         private bool _isTransitioning;
+         private bool _resetConfirmPending;
+         private bool _resetCompletedNotice;
++        private bool _unlockCompletedNotice;
+         private Vector2 _mascotBasePos;
+         private Vector2[] _rowBasePositions;
+         private Coroutine[] _rowShakeCoroutines;
+@@ -134,6 +142,12 @@ namespace Phosphor94
+             if (_quitButton != null)
+                 _quitButton.onClick.AddListener(OnQuitClicked);
+ 
++            if (_prevPageButton != null)
++                _prevPageButton.onClick.AddListener(() => ChangePage(-1));
++
++            if (_nextPageButton != null)
++                _nextPageButton.onClick.AddListener(() => ChangePage(1));
++
+             if (_levelBackButton != null)
+                 _levelBackButton.onClick.AddListener(() =>
+                 {
+@@ -194,6 +208,9 @@ namespace Phosphor94
+                 });
+             }
+ 
++            if (_unlockAllButton != null)
++                _unlockAllButton.onClick.AddListener(OnUnlockAllClicked);
++
+             if (_resetProgressButton != null)
+                 _resetProgressButton.onClick.AddListener(OnResetProgressClicked);
+ 
+@@ -212,15 +229,26 @@ namespace Phosphor94
+ 
+             if (_isTransitioning) return;
+             Keyboard kb = Keyboard.current;
+-            if (kb != null && kb.escapeKey.wasPressedThisFrame)
++            if (kb != null)
+             {
+-                bool inSubPanel =
+-                    (_levelSelectPanel != null && _levelSelectPanel.activeSelf) ||
+-                    (_settingsPanel != null && _settingsPanel.activeSelf);
+-                if (inSubPanel)
++                if (_levelSelectPanel != null && _levelSelectPanel.activeSelf)
+                 {
+-                    RetroAudioManager.Instance?.PlayUiClick();
+-                    ShowMainMenu();
++                    if (kb.leftArrowKey.wasPressedThisFrame || kb.aKey.wasPressedThisFrame)
++                        ChangePage(-1);
++                    else if (kb.rightArrowKey.wasPressedThisFrame || kb.dKey.wasPressedThisFrame)
++                        ChangePage(1);
++                }
++
++                if (kb.escapeKey.wasPressedThisFrame)
++                {
++                    bool inSubPanel =
++                        (_levelSelectPanel != null && _levelSelectPanel.activeSelf) ||
++                        (_settingsPanel != null && _settingsPanel.activeSelf);
++                    if (inSubPanel)
++                    {
++                        RetroAudioManager.Instance?.PlayUiClick();
++                        ShowMainMenu();
++                    }
+                 }
+             }
+         }
+@@ -242,6 +270,7 @@ namespace Phosphor94
+         {
+             _resetConfirmPending = false;
+             _resetCompletedNotice = false;
++            _unlockCompletedNotice = false;
+             StopAllRowShakes();
+ 
+             SetActive(_mainMenuPanel, true);
+@@ -256,18 +285,17 @@ namespace Phosphor94
+         {
+             _resetConfirmPending = false;
+             _resetCompletedNotice = false;
++            _unlockCompletedNotice = false;
+             StopAllRowShakes();
+ 
+             SetActive(_mainMenuPanel, false);
+             SetActive(_levelSelectPanel, true);
+             SetActive(_settingsPanel, false);
+ 
++            int totalPages = GetTotalPages();
++            _currentPage = Mathf.Clamp(_currentPage, 0, totalPages - 1);
+             RefreshLevelRows();
+-            if (_levelFeedbackText != null)
+-            {
+-                _levelFeedbackText.text = "SELECT AN UNLOCKED SECTOR";
+-                _levelFeedbackText.color = RetroPalette.PhosphorMain;
+-            }
++            ShowPageFeedback(totalPages);
+ 
+             if (_levelRows != null && _levelRows.Length > 0 && _levelRows[0] != null)
+                 SelectButton(_levelRows[0].RowButton);
+@@ -277,6 +305,7 @@ namespace Phosphor94
+         {
+             _resetConfirmPending = false;
+             _resetCompletedNotice = false;
++            _unlockCompletedNotice = false;
+             StopAllRowShakes();
+ 
+             SetActive(_mainMenuPanel, false);
+@@ -296,24 +325,70 @@ namespace Phosphor94
+                 $"CLR:{LevelProgressManager.ClearedCount}/{LevelProgressManager.TotalSectors}  *{LevelProgressManager.TotalCollectedStars}/{LevelProgressManager.TotalPossibleStars}  BEST:{bestStr}";
+         }
+ 
++        private int GetTotalPages()
++        {
++            return Mathf.Max(1, Mathf.CeilToInt(LevelProgressManager.TotalSectors / (float)RowsPerPage));
++        }
++
++        private void ChangePage(int delta)
++        {
++            if (_isTransitioning) return;
++            int totalPages = GetTotalPages();
++            int target = Mathf.Clamp(_currentPage + delta, 0, totalPages - 1);
++            if (target == _currentPage) return;
++
++            StopAllRowShakes();
++            _currentPage = target;
++            RetroAudioManager.Instance?.PlayUiClick();
++            RefreshLevelRows();
++            ShowPageFeedback(totalPages);
++        }
++
++        private void ShowPageFeedback(int totalPages)
++        {
++            if (_levelFeedbackText != null)
++            {
++                _levelFeedbackText.text = $"PG {_currentPage + 1}/{totalPages}  A/D:PAGE  CLICK SECTOR";
++                _levelFeedbackText.color = RetroPalette.PhosphorMain;
++            }
++        }
++
+         private void RefreshLevelRows()
+         {
++            int totalSectors = LevelProgressManager.TotalSectors;
++            int totalPages = GetTotalPages();
++            _currentPage = Mathf.Clamp(_currentPage, 0, totalPages - 1);
++
+             if (_levelSelectHeaderText != null)
+             {
+                 _levelSelectHeaderText.text =
+-                    $"SELECT SECTOR [{LevelProgressManager.UnlockedCount}/{LevelProgressManager.TotalSectors}]";
++                    $"SELECT SECTOR [{LevelProgressManager.UnlockedCount}/{totalSectors}] P{_currentPage + 1}/{totalPages}";
+             }
+ 
++            UpdatePageButtonVisual(_prevPageButton, _currentPage > 0);
++            UpdatePageButtonVisual(_nextPageButton, _currentPage < totalPages - 1);
++
+             if (_levelRows == null) return;
+-            for (int i = 0; i < _levelRows.Length; i++)
++            int pageStart = _currentPage * RowsPerPage;
++
++            for (int slot = 0; slot < _levelRows.Length; slot++)
+             {
+-                LevelRowWidgets row = _levelRows[i];
++                LevelRowWidgets row = _levelRows[slot];
+                 if (row == null) continue;
+ 
+-                bool unlocked = LevelProgressManager.IsSectorUnlocked(i);
+-                bool cleared = LevelProgressManager.IsSectorCleared(i);
+-                int sectorStars = LevelProgressManager.GetSectorStars(i);
+-                string shortName = SectorBuilder.GetStaticSectorShortName(i);
++                int sectorIdx = pageStart + slot;
++                RectTransform rootRt = GetRowRootRect(slot);
++                if (sectorIdx >= totalSectors)
++                {
++                    if (rootRt != null) rootRt.gameObject.SetActive(false);
++                    continue;
++                }
++                if (rootRt != null) rootRt.gameObject.SetActive(true);
++
++                bool unlocked = LevelProgressManager.IsSectorUnlocked(sectorIdx);
++                bool cleared = LevelProgressManager.IsSectorCleared(sectorIdx);
++                int sectorStars = LevelProgressManager.GetSectorStars(sectorIdx);
++                string shortName = SectorBuilder.GetStaticSectorShortName(sectorIdx);
+ 
+                 if (row.StarIcons != null)
+                 {
+@@ -365,7 +440,7 @@ namespace Phosphor94
+                     }
+                     if (row.TitleText != null)
+                     {
+-                        row.TitleText.text = $"{(i + 1):00} {shortName}";
++                        row.TitleText.text = $"{(sectorIdx + 1):00} {shortName}";
+                         row.TitleText.color = RetroPalette.PhosphorBright;
+                     }
+                     if (row.StatusText != null)
+@@ -387,7 +462,7 @@ namespace Phosphor94
+                     }
+                     if (row.TitleText != null)
+                     {
+-                        row.TitleText.text = $"{(i + 1):00} {shortName}";
++                        row.TitleText.text = $"{(sectorIdx + 1):00} {shortName}";
+                         row.TitleText.color = RetroPalette.PhosphorDark;
+                     }
+                     if (row.StatusText != null)
+@@ -399,14 +474,17 @@ namespace Phosphor94
+             }
+         }
+ 
+-        private void OnLevelRowClicked(int index)
++        private void OnLevelRowClicked(int rowSlot)
+         {
+             if (_isTransitioning) return;
+ 
+-            if (!LevelProgressManager.IsSectorUnlocked(index))
++            int sectorIndex = _currentPage * RowsPerPage + rowSlot;
++            if (sectorIndex < 0 || sectorIndex >= LevelProgressManager.TotalSectors) return;
++
++            if (!LevelProgressManager.IsSectorUnlocked(sectorIndex))
+             {
+                 RetroAudioManager.Instance?.PlayLocked();
+-                TriggerRowShake(index);
++                TriggerRowShake(rowSlot);
+                 if (_levelFeedbackText != null)
+                 {
+                     _levelFeedbackText.text = "LOCKED // CLEAR PREVIOUS SECTOR";
+@@ -415,7 +493,7 @@ namespace Phosphor94
+                 return;
+             }
+ 
+-            StartCoroutine(LaunchSectorRoutine(index));
++            StartCoroutine(LaunchSectorRoutine(sectorIndex));
+         }
+ 
+         private IEnumerator LaunchSectorRoutine(int sectorIndex)
+@@ -466,6 +544,20 @@ namespace Phosphor94
+                 _shakeToggleLabel.color = on ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
+             }
+ 
++            if (_unlockAllLabel != null)
++            {
++                if (_unlockCompletedNotice)
++                {
++                    _unlockAllLabel.text = "ALL SECTORS OPEN!";
++                    _unlockAllLabel.color = RetroPalette.PhosphorBright;
++                }
++                else
++                {
++                    _unlockAllLabel.text = "UNLOCK ALL";
++                    _unlockAllLabel.color = RetroPalette.PhosphorMain;
++                }
++            }
++
+             if (_resetProgressLabel != null)
+             {
+                 if (_resetCompletedNotice)
+@@ -486,12 +578,24 @@ namespace Phosphor94
+             }
+         }
+ 
++        private void OnUnlockAllClicked()
++        {
++            _resetConfirmPending = false;
++            _resetCompletedNotice = false;
++            _unlockCompletedNotice = true;
++            LevelProgressManager.UnlockAllSectors();
++            RetroAudioManager.Instance?.PlayUiClick();
++            SyncSettingsUi();
++            RefreshProgressFooter();
++        }
++
+         private void OnResetProgressClicked()
+         {
+             if (!_resetConfirmPending)
+             {
+                 _resetConfirmPending = true;
+                 _resetCompletedNotice = false;
++                _unlockCompletedNotice = false;
+                 RetroAudioManager.Instance?.PlayUiClick();
+                 SyncSettingsUi();
+                 return;
+@@ -499,6 +603,7 @@ namespace Phosphor94
+ 
+             _resetConfirmPending = false;
+             _resetCompletedNotice = true;
++            _unlockCompletedNotice = false;
+             LevelProgressManager.ResetProgress();
+             RetroAudioManager.Instance?.PlayUiClick();
+             SyncSettingsUi();
+@@ -572,6 +677,21 @@ namespace Phosphor94
+             }
+         }
+ 
++        private static void UpdatePageButtonVisual(Button btn, bool enabled)
++        {
++            if (btn == null) return;
++            btn.interactable = enabled;
++            ColorBlock cb = btn.colors;
++            cb.disabledColor = LockedFillColor;
++            btn.colors = cb;
++
++            Text lbl = btn.GetComponentInChildren<Text>();
++            if (lbl != null)
++            {
++                lbl.color = enabled ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark;
++            }
++        }
++
+         private static void SetActive(GameObject go, bool active)
+         {
+             if (go != null && go.activeSelf != active)

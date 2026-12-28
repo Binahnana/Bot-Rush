@@ -1,0 +1,14 @@
+﻿ Assets/Editor/RetroAssetGenerator.cs              |   60 +
+ Assets/Editor/SceneSetupBuilder.cs                |   98 +-
+ Assets/Scenes/MainMenu.unity                      | 8497 ++++++++++++---------
+ Assets/Scenes/SampleScene.unity                   | 7088 ++++++++---------
+ Assets/Scripts/Core/GameManager.cs                |   97 +-
+ Assets/Scripts/Core/LevelProgressManager.cs       |    6 +
+ Assets/Scripts/Core/RetroPalette.cs               |    4 +
+ Assets/Scripts/Gameplay/CodeParallaxBackground.cs |   25 +
+ Assets/Scripts/Gameplay/DoorSwitch.cs             |    9 +-
+ Assets/Scripts/Gameplay/RetroPlayerController.cs  |  381 +-
+ Assets/Scripts/Gameplay/SectorBuilder.cs          |  353 +-
+ Assets/Scripts/UI/MainMenuController.cs           |  170 +-
+ Assets/Scripts/UI/TerminalUIController.cs         |   97 +-
+ 13 files changed, 9779 insertions(+), 7106 deletions(-)

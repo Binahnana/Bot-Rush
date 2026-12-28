@@ -45,10 +45,12 @@ namespace Phosphor94
         [SerializeField] private Text _shakeToggleLabel;
 
         [Header("Ended Elements")]
+        [SerializeField] private Text _endedHeaderText;
         [SerializeField] private Text _endedStatsText;
         [SerializeField] private Text _endedBestText;
         [SerializeField] private Text _endedRankText;
         [SerializeField] private Button _playAgainButton;
+        [SerializeField] private Text _playAgainButtonLabel;
         [SerializeField] private Button _endedTitleButton;
 
         private Coroutine _bannerCoroutine;
@@ -56,6 +58,23 @@ namespace Phosphor94
 
         private void Awake()
         {
+            if (_endedHeaderText == null && _endedPanel != null)
+            {
+                var texts = _endedPanel.GetComponentsInChildren<Text>(true);
+                for (int i = 0; i < texts.Length; i++)
+                {
+                    if (texts[i].gameObject.name == "EndedHeader")
+                    {
+                        _endedHeaderText = texts[i];
+                        break;
+                    }
+                }
+            }
+            if (_playAgainButtonLabel == null && _playAgainButton != null)
+            {
+                _playAgainButtonLabel = _playAgainButton.GetComponentInChildren<Text>(true);
+            }
+
             WireListeners();
             SyncSliders();
             if (_bannerRoot != null) _bannerRoot.SetActive(false);
@@ -75,7 +94,7 @@ namespace Phosphor94
             if (_pauseTitleButton != null)
                 _pauseTitleButton.onClick.AddListener(() => GameManager.Instance?.ReturnToMainMenu());
             if (_playAgainButton != null)
-                _playAgainButton.onClick.AddListener(() => GameManager.Instance?.StartNewGame());
+                _playAgainButton.onClick.AddListener(() => GameManager.Instance?.RetryRun());
             if (_endedTitleButton != null)
                 _endedTitleButton.onClick.AddListener(() => GameManager.Instance?.ReturnToMainMenu());
 
@@ -189,13 +208,39 @@ namespace Phosphor94
             ClearSelection();
         }
 
-        public void ShowEnded(float time, int crashes, int starsCollected, int starsTotal, float bestTime, string rank, bool isNewBest)
+        public void ShowEnded(
+            float time,
+            int crashes,
+            int starsCollected,
+            int starsTotal,
+            float bestTime,
+            string rank,
+            bool isNewBest,
+            bool isFullRun = true,
+            int runStartSector = 0,
+            int totalSectors = 8)
         {
             SetActive(_titlePanel, false);
             SetActive(_hudPanel, false);
             SetActive(_pausePanel, false);
             SetActive(_endedPanel, true);
             SetActive(_bannerRoot, false);
+
+            if (_endedHeaderText != null)
+            {
+                if (isFullRun)
+                {
+                    _endedHeaderText.text = "=== EXECUTION COMPLETE ===";
+                    _endedHeaderText.color = RetroPalette.PhosphorBright;
+                }
+                else
+                {
+                    _endedHeaderText.text = runStartSector >= totalSectors - 1
+                        ? $"=== S{(runStartSector + 1):00} CLEAR // PARTIAL ==="
+                        : $"=== S{(runStartSector + 1):00}-S{totalSectors:00} // PARTIAL ===";
+                    _endedHeaderText.color = RetroPalette.AmberBright;
+                }
+            }
 
             if (_endedStatsText != null)
             {
@@ -207,15 +252,53 @@ namespace Phosphor94
 
             if (_endedBestText != null)
             {
-                string tag = isNewBest ? " [NEW!]" : "";
-                _endedBestText.text = $"BEST    : {GameManager.FormatTime(bestTime)}{tag}";
-                _endedBestText.color = isNewBest ? RetroPalette.AmberBright : RetroPalette.PhosphorMain;
+                if (isFullRun)
+                {
+                    if (bestTime >= 0f)
+                    {
+                        string tag = isNewBest ? " [NEW!]" : "";
+                        _endedBestText.text = $"BEST    : {GameManager.FormatTime(bestTime)}{tag}";
+                    }
+                    else
+                    {
+                        _endedBestText.text = "BEST    : --:--.--";
+                    }
+                    _endedBestText.color = isNewBest ? RetroPalette.AmberBright : RetroPalette.PhosphorMain;
+                }
+                else
+                {
+                    if (bestTime >= 0f)
+                    {
+                        _endedBestText.text = $"FULL BEST : {GameManager.FormatTime(bestTime)}";
+                        _endedBestText.color = RetroPalette.PhosphorMain;
+                    }
+                    else
+                    {
+                        _endedBestText.text = "FULL BEST : --:--.-- (S01 RUN)";
+                        _endedBestText.color = RetroPalette.AmberAccent;
+                    }
+                }
             }
 
             if (_endedRankText != null)
             {
-                _endedRankText.text = $"RANK: {rank}";
-                _endedRankText.color = rank.StartsWith("S") ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
+                if (isFullRun)
+                {
+                    _endedRankText.text = $"RANK: {rank}";
+                    _endedRankText.color = rank.StartsWith("S") ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
+                }
+                else
+                {
+                    _endedRankText.text = "RANK: -- (PARTIAL)";
+                    _endedRankText.color = RetroPalette.AmberAccent;
+                }
+            }
+
+            if (_playAgainButtonLabel != null)
+            {
+                _playAgainButtonLabel.text = isFullRun
+                    ? "[SPC] RETRY"
+                    : $"[SPC] RETRY S{(runStartSector + 1):00}";
             }
 
             SelectButton(_playAgainButton);

@@ -26,10 +26,15 @@ namespace Phosphor94
             if (_sr != null)
             {
                 _sr.sprite = _offSprite;
-                _sr.color = RetroPalette.AmberAccent;
+                _sr.color = GetChannelBaseColor();
             }
 
             IsActivated = false;
+        }
+
+        private Color GetChannelBaseColor()
+        {
+            return _channel == 0 ? RetroPalette.AmberAccent : RetroPalette.CrimsonHazard;
         }
 
         private void Update()
@@ -42,7 +47,7 @@ namespace Phosphor94
             if (_sr != null)
             {
                 float pulse = (Mathf.Sin(Time.time * 5.2f + _bobSeed) + 1f) * 0.5f;
-                _sr.color = Color.Lerp(RetroPalette.AmberAccent, RetroPalette.AmberBright, pulse);
+                _sr.color = Color.Lerp(GetChannelBaseColor(), RetroPalette.AmberBright, pulse);
             }
         }
 

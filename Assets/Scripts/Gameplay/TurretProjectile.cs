@@ -125,6 +125,16 @@ namespace Phosphor94
 
         private void OnTriggerEnter2D(Collider2D other)
         {
+            TryKillPlayer(other);
+        }
+
+        private void OnTriggerStay2D(Collider2D other)
+        {
+            TryKillPlayer(other);
+        }
+
+        private void TryKillPlayer(Collider2D other)
+        {
             if (!_active) return;
             if (other.GetComponent<RetroPlayerController>() != null)
             {

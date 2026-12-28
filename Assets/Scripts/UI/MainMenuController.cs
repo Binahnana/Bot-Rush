@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -10,6 +11,7 @@ namespace Phosphor94
     /// <summary>
     /// Controls the standalone Bot Rush MainMenu CRT scene:
     /// Main Menu, Level Select (with unlocked/cleared/locked states), and Settings panels.
+    /// Deterministic keyboard navigation (W/S/Arrows, Space/Enter, A/D, Esc) synced seamlessly with mouse hover & clicks.
     /// </summary>
     [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public class MainMenuController : MonoBehaviour
@@ -24,6 +26,13 @@ namespace Phosphor94
             public Text TitleText;
             public Image[] StarIcons;
             public Text StatusText;
+        }
+
+        private sealed class MenuHoverTarget : MonoBehaviour, IPointerEnterHandler
+        {
+            private Action _onEnter;
+            public void Init(Action onEnter) => _onEnter = onEnter;
+            public void OnPointerEnter(PointerEventData eventData) => _onEnter?.Invoke();
         }
 
         [Header("Root Panels")]
@@ -43,6 +52,8 @@ namespace Phosphor94
         [Header("Level Select Elements")]
         [SerializeField] private Text _levelSelectHeaderText;
         [SerializeField] private Text _levelFeedbackText;
+        [SerializeField] private Button _prevPageButton;
+        [SerializeField] private Button _nextPageButton;
         [SerializeField] private Button _levelBackButton;
         [SerializeField] private LevelRowWidgets[] _levelRows;
         [SerializeField] private Sprite _playIconSprite;
@@ -60,6 +71,8 @@ namespace Phosphor94
         [SerializeField] private Text _crtToggleLabel;
         [SerializeField] private Button _shakeToggleButton;
         [SerializeField] private Text _shakeToggleLabel;
+        [SerializeField] private Button _unlockAllButton;
+        [SerializeField] private Text _unlockAllLabel;
         [SerializeField] private Button _resetProgressButton;
         [SerializeField] private Text _resetProgressLabel;
         [SerializeField] private Button _settingsBackButton;
@@ -68,12 +81,36 @@ namespace Phosphor94
         [SerializeField] private Image _fadeOverlay;
         [SerializeField] private MonitorBezelController _bezel;
 
+        private const int RowsPerPage = 4;
+        private const string CursorPrefix = "> ";
+
+        private int _currentPage = 0;
+        private int _mainMenuIndex = 0;
+        private int _levelSelectIndex = 0;
+        private int _settingsIndex = 0;
+        private int _visibleLevelRowCount = 0;
+
         private bool _isTransitioning;
         private bool _resetConfirmPending;
         private bool _resetCompletedNotice;
+        private bool _unlockCompletedNotice;
         private Vector2 _mascotBasePos;
         private Vector2[] _rowBasePositions;
         private Coroutine[] _rowShakeCoroutines;
+
+        private Button[] _mainButtons;
+        private string[] _mainButtonBaseLabels;
+        private Color[] _mainButtonBaseBorders;
+        private Color[] _mainButtonBaseTextColors;
+
+        private Text _levelBackLabel;
+        private string _levelBackBaseLabel = "BACK";
+        private Text _settingsBackLabel;
+        private string _settingsBackBaseLabel = "BACK";
+        private Text _musicLabel;
+        private Image _musicFillImage;
+        private Text _sfxLabel;
+        private Image _sfxFillImage;
 
         private static readonly Color LockedFillColor = new Color(0.031f, 0.071f, 0.031f, 1f);       // #081208
         private static readonly Color LockedHighlightColor = new Color(0.095f, 0.068f, 0.031f, 1f);
@@ -100,17 +137,177 @@ namespace Phosphor94
             if (_fadeOverlay != null)
                 _fadeOverlay.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0f);
 
+            DisableAutoNavigationRecursive();
+            CacheUiVisualRefs();
             WireListeners();
+            WireHoverSync();
         }
 
         private void Start()
         {
             Time.timeScale = 1f;
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
             RetroAudioManager.Instance?.SetPausedDuck(false);
             _bezel?.SetPowerLedState(GameState.Title);
             _bezel?.PlayBootAnimation();
             SyncSettingsUi();
             ShowMainMenu();
+        }
+
+        private void DisableAutoNavigationRecursive()
+        {
+            var navNone = new Navigation { mode = Navigation.Mode.None };
+            foreach (var sel in GetComponentsInChildren<Selectable>(true))
+            {
+                if (sel != null)
+                    sel.navigation = navNone;
+            }
+        }
+
+        private void CacheUiVisualRefs()
+        {
+            _mainButtons = new[] { _startButton, _settingsButton, _quitButton };
+            _mainButtonBaseLabels = new string[_mainButtons.Length];
+            _mainButtonBaseBorders = new Color[_mainButtons.Length];
+            _mainButtonBaseTextColors = new Color[_mainButtons.Length];
+
+            for (int i = 0; i < _mainButtons.Length; i++)
+            {
+                Button btn = _mainButtons[i];
+                if (btn == null) continue;
+                Text lbl = btn.GetComponentInChildren<Text>(true);
+                _mainButtonBaseLabels[i] = StripCursor(lbl != null ? lbl.text : string.Empty);
+                _mainButtonBaseTextColors[i] = lbl != null ? lbl.color : RetroPalette.PhosphorBright;
+                Image border = GetButtonBorder(btn);
+                _mainButtonBaseBorders[i] = border != null ? border.color : RetroPalette.PhosphorDark;
+            }
+
+            if (_levelBackButton != null)
+            {
+                _levelBackLabel = _levelBackButton.GetComponentInChildren<Text>(true);
+                if (_levelBackLabel != null)
+                    _levelBackBaseLabel = StripCursor(_levelBackLabel.text);
+            }
+
+            if (_settingsBackButton != null)
+            {
+                _settingsBackLabel = _settingsBackButton.GetComponentInChildren<Text>(true);
+                if (_settingsBackLabel != null)
+                    _settingsBackBaseLabel = StripCursor(_settingsBackLabel.text);
+            }
+
+            if (_musicSlider != null)
+            {
+                _musicLabel = FindSliderLabel(_musicSlider);
+                if (_musicSlider.fillRect != null)
+                    _musicFillImage = _musicSlider.fillRect.GetComponent<Image>();
+            }
+
+            if (_sfxSlider != null)
+            {
+                _sfxLabel = FindSliderLabel(_sfxSlider);
+                if (_sfxSlider.fillRect != null)
+                    _sfxFillImage = _sfxSlider.fillRect.GetComponent<Image>();
+            }
+        }
+
+        private void WireHoverSync()
+        {
+            if (_mainButtons != null)
+            {
+                for (int i = 0; i < _mainButtons.Length; i++)
+                {
+                    int idx = i;
+                    AttachHover(_mainButtons[i], () =>
+                    {
+                        if (_mainMenuPanel == null || !_mainMenuPanel.activeSelf || _isTransitioning) return;
+                        if (_mainMenuIndex != idx)
+                        {
+                            _mainMenuIndex = idx;
+                            ApplyMainMenuHighlight();
+                        }
+                    });
+                }
+            }
+
+            if (_levelRows != null)
+            {
+                for (int i = 0; i < _levelRows.Length; i++)
+                {
+                    int slot = i;
+                    if (_levelRows[i] != null && _levelRows[i].RowButton != null)
+                    {
+                        AttachHover(_levelRows[i].RowButton, () =>
+                        {
+                            if (_levelSelectPanel == null || !_levelSelectPanel.activeSelf || _isTransitioning) return;
+                            if (slot < _visibleLevelRowCount && _levelSelectIndex != slot)
+                            {
+                                _levelSelectIndex = slot;
+                                ApplyLevelSelectHighlight();
+                            }
+                        });
+                    }
+                }
+            }
+
+            AttachHover(_levelBackButton, () =>
+            {
+                if (_levelSelectPanel == null || !_levelSelectPanel.activeSelf || _isTransitioning) return;
+                if (_levelSelectIndex != _visibleLevelRowCount)
+                {
+                    _levelSelectIndex = _visibleLevelRowCount;
+                    ApplyLevelSelectHighlight();
+                }
+            });
+
+            if (_musicSlider != null && _musicSlider.transform.parent != null)
+            {
+                AttachHover(_musicSlider.transform.parent.gameObject, () =>
+                {
+                    if (_settingsPanel == null || !_settingsPanel.activeSelf || _isTransitioning) return;
+                    if (_settingsIndex != 0)
+                    {
+                        _settingsIndex = 0;
+                        ApplySettingsHighlight();
+                    }
+                });
+            }
+
+            if (_sfxSlider != null && _sfxSlider.transform.parent != null)
+            {
+                AttachHover(_sfxSlider.transform.parent.gameObject, () =>
+                {
+                    if (_settingsPanel == null || !_settingsPanel.activeSelf || _isTransitioning) return;
+                    if (_settingsIndex != 1)
+                    {
+                        _settingsIndex = 1;
+                        ApplySettingsHighlight();
+                    }
+                });
+            }
+
+            Button[] settingsBtns =
+            {
+                _crtToggleButton,
+                _shakeToggleButton,
+                _unlockAllButton,
+                _resetProgressButton,
+                _settingsBackButton
+            };
+            for (int i = 0; i < settingsBtns.Length; i++)
+            {
+                int idx = 2 + i;
+                AttachHover(settingsBtns[i], () =>
+                {
+                    if (_settingsPanel == null || !_settingsPanel.activeSelf || _isTransitioning) return;
+                    if (_settingsIndex != idx)
+                    {
+                        _settingsIndex = idx;
+                        ApplySettingsHighlight();
+                    }
+                });
+            }
         }
 
         private void WireListeners()
@@ -133,6 +330,12 @@ namespace Phosphor94
 
             if (_quitButton != null)
                 _quitButton.onClick.AddListener(OnQuitClicked);
+
+            if (_prevPageButton != null)
+                _prevPageButton.onClick.AddListener(() => ChangePage(-1));
+
+            if (_nextPageButton != null)
+                _nextPageButton.onClick.AddListener(() => ChangePage(1));
 
             if (_levelBackButton != null)
                 _levelBackButton.onClick.AddListener(() =>
@@ -194,6 +397,9 @@ namespace Phosphor94
                 });
             }
 
+            if (_unlockAllButton != null)
+                _unlockAllButton.onClick.AddListener(OnUnlockAllClicked);
+
             if (_resetProgressButton != null)
                 _resetProgressButton.onClick.AddListener(OnResetProgressClicked);
 
@@ -211,16 +417,141 @@ namespace Phosphor94
             AnimateMascot();
 
             if (_isTransitioning) return;
-            Keyboard kb = Keyboard.current;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame)
+            Keyboard kb = Keyboard.current ?? InputSystem.GetDevice<Keyboard>();
+            if (kb == null) return;
+
+            bool up = kb.wKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame;
+            bool down = kb.sKey.wasPressedThisFrame || kb.downArrowKey.wasPressedThisFrame;
+            bool left = kb.aKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame;
+            bool right = kb.dKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame;
+            bool submit = kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame;
+            bool esc = kb.escapeKey.wasPressedThisFrame;
+
+            if (_levelSelectPanel != null && _levelSelectPanel.activeSelf)
             {
-                bool inSubPanel =
-                    (_levelSelectPanel != null && _levelSelectPanel.activeSelf) ||
-                    (_settingsPanel != null && _settingsPanel.activeSelf);
-                if (inSubPanel)
+                if (esc)
                 {
                     RetroAudioManager.Instance?.PlayUiClick();
                     ShowMainMenu();
+                    return;
+                }
+
+                int totalItems = Mathf.Max(1, _visibleLevelRowCount + 1);
+                if (up)
+                {
+                    _levelSelectIndex = (_levelSelectIndex - 1 + totalItems) % totalItems;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    ApplyLevelSelectHighlight();
+                    return;
+                }
+                if (down)
+                {
+                    _levelSelectIndex = (_levelSelectIndex + 1) % totalItems;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    ApplyLevelSelectHighlight();
+                    return;
+                }
+                if (left)
+                {
+                    ChangePage(-1);
+                    return;
+                }
+                if (right)
+                {
+                    ChangePage(1);
+                    return;
+                }
+                if (submit)
+                {
+                    if (_levelSelectIndex >= 0 && _levelSelectIndex < _visibleLevelRowCount)
+                    {
+                        OnLevelRowClicked(_levelSelectIndex);
+                    }
+                    else
+                    {
+                        RetroAudioManager.Instance?.PlayUiClick();
+                        ShowMainMenu();
+                    }
+                    return;
+                }
+                return;
+            }
+
+            if (_settingsPanel != null && _settingsPanel.activeSelf)
+            {
+                if (esc)
+                {
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    ShowMainMenu();
+                    return;
+                }
+
+                const int settingsCount = 7;
+                if (up)
+                {
+                    _settingsIndex = (_settingsIndex - 1 + settingsCount) % settingsCount;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    ApplySettingsHighlight();
+                    return;
+                }
+                if (down)
+                {
+                    _settingsIndex = (_settingsIndex + 1) % settingsCount;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    ApplySettingsHighlight();
+                    return;
+                }
+                if ((left || right) && (_settingsIndex == 0 || _settingsIndex == 1))
+                {
+                    float delta = right ? 0.05f : -0.05f;
+                    CrtSlider targetSlider = _settingsIndex == 0 ? _musicSlider : _sfxSlider;
+                    if (targetSlider != null)
+                    {
+                        float nextVal = Mathf.Clamp01(Mathf.Round((targetSlider.value + delta) * 20f) / 20f);
+                        targetSlider.value = nextVal;
+                        RetroAudioManager.Instance?.PlayUiClick();
+                    }
+                    return;
+                }
+                if (submit)
+                {
+                    switch (_settingsIndex)
+                    {
+                        case 2: _crtToggleButton?.onClick.Invoke(); break;
+                        case 3: _shakeToggleButton?.onClick.Invoke(); break;
+                        case 4: _unlockAllButton?.onClick.Invoke(); break;
+                        case 5: _resetProgressButton?.onClick.Invoke(); break;
+                        case 6: _settingsBackButton?.onClick.Invoke(); break;
+                    }
+                    return;
+                }
+                return;
+            }
+
+            if (_mainMenuPanel != null && _mainMenuPanel.activeSelf)
+            {
+                const int mainCount = 3;
+                if (up)
+                {
+                    _mainMenuIndex = (_mainMenuIndex - 1 + mainCount) % mainCount;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    ApplyMainMenuHighlight();
+                    return;
+                }
+                if (down)
+                {
+                    _mainMenuIndex = (_mainMenuIndex + 1) % mainCount;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    ApplyMainMenuHighlight();
+                    return;
+                }
+                if (submit)
+                {
+                    Button target = _mainMenuIndex >= 0 && _mainButtons != null && _mainMenuIndex < _mainButtons.Length
+                        ? _mainButtons[_mainMenuIndex]
+                        : null;
+                    target?.onClick.Invoke();
+                    return;
                 }
             }
         }
@@ -242,49 +573,58 @@ namespace Phosphor94
         {
             _resetConfirmPending = false;
             _resetCompletedNotice = false;
+            _unlockCompletedNotice = false;
             StopAllRowShakes();
 
             SetActive(_mainMenuPanel, true);
             SetActive(_levelSelectPanel, false);
             SetActive(_settingsPanel, false);
 
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
+
+            _mainMenuIndex = Mathf.Clamp(_mainMenuIndex, 0, 2);
             RefreshProgressFooter();
-            SelectButton(_startButton);
+            ApplyMainMenuHighlight();
         }
 
         public void ShowLevelSelect()
         {
             _resetConfirmPending = false;
             _resetCompletedNotice = false;
+            _unlockCompletedNotice = false;
             StopAllRowShakes();
 
             SetActive(_mainMenuPanel, false);
             SetActive(_levelSelectPanel, true);
             SetActive(_settingsPanel, false);
 
-            RefreshLevelRows();
-            if (_levelFeedbackText != null)
-            {
-                _levelFeedbackText.text = "SELECT AN UNLOCKED SECTOR";
-                _levelFeedbackText.color = RetroPalette.PhosphorMain;
-            }
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
 
-            if (_levelRows != null && _levelRows.Length > 0 && _levelRows[0] != null)
-                SelectButton(_levelRows[0].RowButton);
+            int totalPages = GetTotalPages();
+            _currentPage = Mathf.Clamp(_currentPage, 0, totalPages - 1);
+            _levelSelectIndex = 0;
+            RefreshLevelRows();
+            ShowPageFeedback(totalPages);
         }
 
         public void ShowSettings()
         {
             _resetConfirmPending = false;
             _resetCompletedNotice = false;
+            _unlockCompletedNotice = false;
             StopAllRowShakes();
 
             SetActive(_mainMenuPanel, false);
             SetActive(_levelSelectPanel, false);
             SetActive(_settingsPanel, true);
 
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
+
+            _settingsIndex = 0;
             SyncSettingsUi();
-            SelectButton(_settingsBackButton);
         }
 
         private void RefreshProgressFooter()
@@ -296,24 +636,72 @@ namespace Phosphor94
                 $"CLR:{LevelProgressManager.ClearedCount}/{LevelProgressManager.TotalSectors}  *{LevelProgressManager.TotalCollectedStars}/{LevelProgressManager.TotalPossibleStars}  BEST:{bestStr}";
         }
 
+        private int GetTotalPages()
+        {
+            return Mathf.Max(1, Mathf.CeilToInt(LevelProgressManager.TotalSectors / (float)RowsPerPage));
+        }
+
+        private void ChangePage(int delta)
+        {
+            if (_isTransitioning) return;
+            int totalPages = GetTotalPages();
+            int target = Mathf.Clamp(_currentPage + delta, 0, totalPages - 1);
+            if (target == _currentPage) return;
+
+            StopAllRowShakes();
+            _currentPage = target;
+            RetroAudioManager.Instance?.PlayUiClick();
+            RefreshLevelRows();
+            ShowPageFeedback(totalPages);
+        }
+
+        private void ShowPageFeedback(int totalPages)
+        {
+            if (_levelFeedbackText != null)
+            {
+                _levelFeedbackText.text = "PG " + (_currentPage + 1) + "/" + totalPages + "  W/S:SEL  SPC:PLAY  A/D:PG";
+                _levelFeedbackText.color = RetroPalette.PhosphorMain;
+            }
+        }
+
         private void RefreshLevelRows()
         {
+            int totalSectors = LevelProgressManager.TotalSectors;
+            int totalPages = GetTotalPages();
+            _currentPage = Mathf.Clamp(_currentPage, 0, totalPages - 1);
+
             if (_levelSelectHeaderText != null)
             {
                 _levelSelectHeaderText.text =
-                    $"SELECT SECTOR [{LevelProgressManager.UnlockedCount}/{LevelProgressManager.TotalSectors}]";
+                    $"SELECT SECTOR [{LevelProgressManager.UnlockedCount}/{totalSectors}] P{_currentPage + 1}/{totalPages}";
             }
 
+            UpdatePageButtonVisual(_prevPageButton, _currentPage > 0);
+            UpdatePageButtonVisual(_nextPageButton, _currentPage < totalPages - 1);
+
+            _visibleLevelRowCount = 0;
             if (_levelRows == null) return;
-            for (int i = 0; i < _levelRows.Length; i++)
+            int pageStart = _currentPage * RowsPerPage;
+
+            for (int slot = 0; slot < _levelRows.Length; slot++)
             {
-                LevelRowWidgets row = _levelRows[i];
+                LevelRowWidgets row = _levelRows[slot];
                 if (row == null) continue;
 
-                bool unlocked = LevelProgressManager.IsSectorUnlocked(i);
-                bool cleared = LevelProgressManager.IsSectorCleared(i);
-                int sectorStars = LevelProgressManager.GetSectorStars(i);
-                string shortName = SectorBuilder.GetStaticSectorShortName(i);
+                int sectorIdx = pageStart + slot;
+                RectTransform rootRt = GetRowRootRect(slot);
+                if (sectorIdx >= totalSectors)
+                {
+                    if (rootRt != null) rootRt.gameObject.SetActive(false);
+                    continue;
+                }
+                if (rootRt != null) rootRt.gameObject.SetActive(true);
+                _visibleLevelRowCount++;
+
+                bool unlocked = LevelProgressManager.IsSectorUnlocked(sectorIdx);
+                bool cleared = LevelProgressManager.IsSectorCleared(sectorIdx);
+                int sectorStars = LevelProgressManager.GetSectorStars(sectorIdx);
+                string shortName = SectorBuilder.GetStaticSectorShortName(sectorIdx);
 
                 if (row.StarIcons != null)
                 {
@@ -330,83 +718,222 @@ namespace Phosphor94
                     }
                 }
 
-                if (row.RowButton != null)
+                if (row.IconImage != null)
                 {
-                    row.RowButton.interactable = true;
-                    ColorBlock cb = row.RowButton.colors;
-                    if (unlocked)
-                    {
-                        cb.normalColor = RetroPalette.BgCodeDim;
-                        cb.highlightedColor = RetroPalette.PhosphorDark;
-                        cb.selectedColor = RetroPalette.PhosphorDark;
-                        cb.pressedColor = RetroPalette.PhosphorMain;
-                    }
-                    else
-                    {
-                        cb.normalColor = LockedFillColor;
-                        cb.highlightedColor = LockedHighlightColor;
-                        cb.selectedColor = LockedHighlightColor;
-                        cb.pressedColor = LockedPressedColor;
-                    }
-                    cb.fadeDuration = 0.06f;
-                    row.RowButton.colors = cb;
+                    row.IconImage.sprite = unlocked ? (cleared ? _checkIconSprite : _playIconSprite) : _lockIconSprite;
+                    row.IconImage.color = unlocked ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
                 }
+                if (row.TitleText != null)
+                {
+                    row.TitleText.text = $"{(sectorIdx + 1):00} {shortName}";
+                    row.TitleText.color = unlocked ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark;
+                }
+                if (row.StatusText != null)
+                {
+                    row.StatusText.text = unlocked ? (cleared ? "[CLEAR]" : "[PLAY]") : "[LOCKED]";
+                    row.StatusText.color = unlocked
+                        ? (cleared ? RetroPalette.AmberBright : RetroPalette.PhosphorBright)
+                        : LockedStatusColor;
+                }
+                if (row.FillImage != null)
+                    row.FillImage.color = Color.white;
+            }
 
-                if (unlocked)
+            _levelSelectIndex = Mathf.Clamp(_levelSelectIndex, 0, _visibleLevelRowCount);
+            ApplyLevelSelectHighlight();
+        }
+
+        private void ApplyMainMenuHighlight()
+        {
+            if (_mainButtons == null) return;
+            for (int i = 0; i < _mainButtons.Length; i++)
+            {
+                Button btn = _mainButtons[i];
+                if (btn == null) continue;
+                bool selected = (i == _mainMenuIndex);
+
+                Image border = GetButtonBorder(btn);
+                if (border != null)
+                    border.color = selected ? RetroPalette.AmberBright : _mainButtonBaseBorders[i];
+
+                ColorBlock cb = btn.colors;
+                cb.normalColor = selected ? RetroPalette.PhosphorDark : RetroPalette.BgCodeDim;
+                cb.highlightedColor = RetroPalette.PhosphorDark;
+                cb.selectedColor = RetroPalette.PhosphorDark;
+                cb.pressedColor = RetroPalette.PhosphorMain;
+                cb.fadeDuration = 0.06f;
+                btn.colors = cb;
+
+                Text lbl = btn.GetComponentInChildren<Text>(true);
+                if (lbl != null)
                 {
-                    if (row.BorderImage != null)
-                        row.BorderImage.color = RetroPalette.PhosphorMain;
-                    if (row.FillImage != null)
-                        row.FillImage.color = Color.white;
-                    if (row.IconImage != null)
-                    {
-                        row.IconImage.sprite = cleared ? _checkIconSprite : _playIconSprite;
-                        row.IconImage.color = RetroPalette.PhosphorBright;
-                    }
-                    if (row.TitleText != null)
-                    {
-                        row.TitleText.text = $"{(i + 1):00} {shortName}";
-                        row.TitleText.color = RetroPalette.PhosphorBright;
-                    }
-                    if (row.StatusText != null)
-                    {
-                        row.StatusText.text = cleared ? "[CLEAR]" : "[PLAY]";
-                        row.StatusText.color = cleared ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
-                    }
-                }
-                else
-                {
-                    if (row.BorderImage != null)
-                        row.BorderImage.color = RetroPalette.PhosphorDark;
-                    if (row.FillImage != null)
-                        row.FillImage.color = Color.white;
-                    if (row.IconImage != null)
-                    {
-                        row.IconImage.sprite = _lockIconSprite;
-                        row.IconImage.color = RetroPalette.AmberAccent;
-                    }
-                    if (row.TitleText != null)
-                    {
-                        row.TitleText.text = $"{(i + 1):00} {shortName}";
-                        row.TitleText.color = RetroPalette.PhosphorDark;
-                    }
-                    if (row.StatusText != null)
-                    {
-                        row.StatusText.text = "[LOCKED]";
-                        row.StatusText.color = LockedStatusColor;
-                    }
+                    string baseTxt = _mainButtonBaseLabels[i];
+                    lbl.text = selected ? CursorPrefix + baseTxt : baseTxt;
+                    lbl.color = selected ? RetroPalette.AmberBright : _mainButtonBaseTextColors[i];
                 }
             }
         }
 
-        private void OnLevelRowClicked(int index)
+        private void ApplyLevelSelectHighlight()
+        {
+            if (_levelRows != null)
+            {
+                int pageStart = _currentPage * RowsPerPage;
+                for (int slot = 0; slot < _levelRows.Length; slot++)
+                {
+                    LevelRowWidgets row = _levelRows[slot];
+                    if (row == null) continue;
+                    int sectorIdx = pageStart + slot;
+                    if (slot >= _visibleLevelRowCount || sectorIdx >= LevelProgressManager.TotalSectors) continue;
+
+                    bool unlocked = LevelProgressManager.IsSectorUnlocked(sectorIdx);
+                    bool selected = (slot == _levelSelectIndex);
+                    string shortName = SectorBuilder.GetStaticSectorShortName(sectorIdx);
+                    string baseTitle = $"{(sectorIdx + 1):00} {shortName}";
+
+                    if (row.RowButton != null)
+                    {
+                        row.RowButton.interactable = true;
+                        ColorBlock cb = row.RowButton.colors;
+                        if (selected)
+                        {
+                            cb.normalColor = RetroPalette.PhosphorDark;
+                            cb.highlightedColor = RetroPalette.PhosphorDark;
+                            cb.selectedColor = RetroPalette.PhosphorDark;
+                            cb.pressedColor = unlocked ? RetroPalette.PhosphorMain : LockedPressedColor;
+                        }
+                        else if (unlocked)
+                        {
+                            cb.normalColor = RetroPalette.BgCodeDim;
+                            cb.highlightedColor = RetroPalette.PhosphorDark;
+                            cb.selectedColor = RetroPalette.PhosphorDark;
+                            cb.pressedColor = RetroPalette.PhosphorMain;
+                        }
+                        else
+                        {
+                            cb.normalColor = LockedFillColor;
+                            cb.highlightedColor = LockedHighlightColor;
+                            cb.selectedColor = LockedHighlightColor;
+                            cb.pressedColor = LockedPressedColor;
+                        }
+                        cb.fadeDuration = 0.06f;
+                        row.RowButton.colors = cb;
+                    }
+
+                    if (row.BorderImage != null)
+                    {
+                        row.BorderImage.color = selected
+                            ? RetroPalette.AmberBright
+                            : (unlocked ? RetroPalette.PhosphorMain : RetroPalette.PhosphorDark);
+                    }
+
+                    if (row.TitleText != null)
+                    {
+                        row.TitleText.text = selected ? CursorPrefix + baseTitle : baseTitle;
+                        row.TitleText.color = selected
+                            ? RetroPalette.AmberBright
+                            : (unlocked ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark);
+                    }
+                }
+            }
+
+            if (_levelBackButton != null)
+            {
+                bool backSelected = (_levelSelectIndex == _visibleLevelRowCount);
+                Image backBorder = GetButtonBorder(_levelBackButton);
+                if (backBorder != null)
+                    backBorder.color = backSelected ? RetroPalette.AmberBright : RetroPalette.PhosphorDark;
+
+                ColorBlock bcb = _levelBackButton.colors;
+                bcb.normalColor = backSelected ? RetroPalette.PhosphorDark : RetroPalette.BgCodeDim;
+                bcb.highlightedColor = RetroPalette.PhosphorDark;
+                bcb.selectedColor = RetroPalette.PhosphorDark;
+                bcb.pressedColor = RetroPalette.PhosphorMain;
+                bcb.fadeDuration = 0.06f;
+                _levelBackButton.colors = bcb;
+
+                if (_levelBackLabel != null)
+                {
+                    _levelBackLabel.text = backSelected ? CursorPrefix + _levelBackBaseLabel : _levelBackBaseLabel;
+                    _levelBackLabel.color = backSelected ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
+                }
+            }
+        }
+
+        private void ApplySettingsHighlight()
+        {
+            ApplySliderHighlight(_musicLabel, _musicValueText, _musicFillImage, "MUSIC", _settingsIndex == 0);
+            ApplySliderHighlight(_sfxLabel, _sfxValueText, _sfxFillImage, "SFX", _settingsIndex == 1);
+
+            ApplySettingsButtonHighlight(_crtToggleButton, _crtToggleLabel, _settingsIndex == 2,
+                GameSettings.CrtEffectEnabled ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent);
+
+            ApplySettingsButtonHighlight(_shakeToggleButton, _shakeToggleLabel, _settingsIndex == 3,
+                GameSettings.ScreenShakeEnabled ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent);
+
+            ApplySettingsButtonHighlight(_unlockAllButton, _unlockAllLabel, _settingsIndex == 4,
+                _unlockCompletedNotice ? RetroPalette.PhosphorBright : RetroPalette.PhosphorMain);
+
+            Color resetColor = _resetCompletedNotice
+                ? RetroPalette.AmberBright
+                : (_resetConfirmPending ? RetroPalette.CrimsonHazard : RetroPalette.AmberAccent);
+            ApplySettingsButtonHighlight(_resetProgressButton, _resetProgressLabel, _settingsIndex == 5, resetColor);
+
+            ApplySettingsButtonHighlight(_settingsBackButton, _settingsBackLabel, _settingsIndex == 6,
+                RetroPalette.PhosphorBright, _settingsBackBaseLabel);
+        }
+
+        private static void ApplySliderHighlight(Text label, Text valueText, Image fillImg, string baseName, bool selected)
+        {
+            if (label != null)
+            {
+                label.text = selected ? CursorPrefix + baseName : baseName;
+                label.color = selected ? RetroPalette.AmberBright : RetroPalette.PhosphorMain;
+            }
+            if (valueText != null)
+            {
+                valueText.color = selected ? RetroPalette.AmberBright : RetroPalette.AmberAccent;
+            }
+            if (fillImg != null)
+            {
+                fillImg.color = selected ? RetroPalette.AmberAccent : RetroPalette.PhosphorMain;
+            }
+        }
+
+        private static void ApplySettingsButtonHighlight(Button btn, Text lbl, bool selected, Color defaultTextColor, string forcedBaseText = null)
+        {
+            if (btn == null) return;
+            Image border = GetButtonBorder(btn);
+            if (border != null)
+                border.color = selected ? RetroPalette.AmberBright : RetroPalette.PhosphorDark;
+
+            ColorBlock cb = btn.colors;
+            cb.normalColor = selected ? RetroPalette.PhosphorDark : RetroPalette.BgCodeDim;
+            cb.highlightedColor = RetroPalette.PhosphorDark;
+            cb.selectedColor = RetroPalette.PhosphorDark;
+            cb.pressedColor = RetroPalette.PhosphorMain;
+            cb.fadeDuration = 0.06f;
+            btn.colors = cb;
+
+            if (lbl != null)
+            {
+                string baseTxt = forcedBaseText ?? StripCursor(lbl.text);
+                lbl.text = selected ? CursorPrefix + baseTxt : baseTxt;
+                lbl.color = selected ? RetroPalette.AmberBright : defaultTextColor;
+            }
+        }
+
+        private void OnLevelRowClicked(int rowSlot)
         {
             if (_isTransitioning) return;
 
-            if (!LevelProgressManager.IsSectorUnlocked(index))
+            int sectorIndex = _currentPage * RowsPerPage + rowSlot;
+            if (sectorIndex < 0 || sectorIndex >= LevelProgressManager.TotalSectors) return;
+
+            if (!LevelProgressManager.IsSectorUnlocked(sectorIndex))
             {
                 RetroAudioManager.Instance?.PlayLocked();
-                TriggerRowShake(index);
+                TriggerRowShake(rowSlot);
                 if (_levelFeedbackText != null)
                 {
                     _levelFeedbackText.text = "LOCKED // CLEAR PREVIOUS SECTOR";
@@ -415,7 +942,7 @@ namespace Phosphor94
                 return;
             }
 
-            StartCoroutine(LaunchSectorRoutine(index));
+            StartCoroutine(LaunchSectorRoutine(sectorIndex));
         }
 
         private IEnumerator LaunchSectorRoutine(int sectorIndex)
@@ -433,6 +960,9 @@ namespace Phosphor94
                 }, Ease.InOutQuad, true);
             }
 
+            Time.timeScale = 1f;
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
             SceneManager.LoadScene("SampleScene");
         }
 
@@ -454,36 +984,41 @@ namespace Phosphor94
 
             if (_crtToggleLabel != null)
             {
-                bool on = GameSettings.CrtEffectEnabled;
-                _crtToggleLabel.text = on ? "CRT FX: ON" : "CRT FX: OFF";
-                _crtToggleLabel.color = on ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
+                _crtToggleLabel.text = GameSettings.CrtEffectEnabled ? "CRT FX: ON" : "CRT FX: OFF";
             }
 
             if (_shakeToggleLabel != null)
             {
-                bool on = GameSettings.ScreenShakeEnabled;
-                _shakeToggleLabel.text = on ? "SHAKE: ON" : "SHAKE: OFF";
-                _shakeToggleLabel.color = on ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
+                _shakeToggleLabel.text = GameSettings.ScreenShakeEnabled ? "SHAKE: ON" : "SHAKE: OFF";
+            }
+
+            if (_unlockAllLabel != null)
+            {
+                _unlockAllLabel.text = _unlockCompletedNotice ? "ALL SECTORS OPEN!" : "UNLOCK ALL";
             }
 
             if (_resetProgressLabel != null)
             {
                 if (_resetCompletedNotice)
-                {
                     _resetProgressLabel.text = "PROGRESS RESET!";
-                    _resetProgressLabel.color = RetroPalette.AmberBright;
-                }
                 else if (_resetConfirmPending)
-                {
                     _resetProgressLabel.text = "CONFIRM RESET?";
-                    _resetProgressLabel.color = RetroPalette.CrimsonHazard;
-                }
                 else
-                {
                     _resetProgressLabel.text = "RESET PROGRESS";
-                    _resetProgressLabel.color = RetroPalette.AmberAccent;
-                }
             }
+
+            ApplySettingsHighlight();
+        }
+
+        private void OnUnlockAllClicked()
+        {
+            _resetConfirmPending = false;
+            _resetCompletedNotice = false;
+            _unlockCompletedNotice = true;
+            LevelProgressManager.UnlockAllSectors();
+            RetroAudioManager.Instance?.PlayUiClick();
+            SyncSettingsUi();
+            RefreshProgressFooter();
         }
 
         private void OnResetProgressClicked()
@@ -492,6 +1027,7 @@ namespace Phosphor94
             {
                 _resetConfirmPending = true;
                 _resetCompletedNotice = false;
+                _unlockCompletedNotice = false;
                 RetroAudioManager.Instance?.PlayUiClick();
                 SyncSettingsUi();
                 return;
@@ -499,6 +1035,7 @@ namespace Phosphor94
 
             _resetConfirmPending = false;
             _resetCompletedNotice = true;
+            _unlockCompletedNotice = false;
             LevelProgressManager.ResetProgress();
             RetroAudioManager.Instance?.PlayUiClick();
             SyncSettingsUi();
@@ -572,17 +1109,57 @@ namespace Phosphor94
             }
         }
 
+        private static void UpdatePageButtonVisual(Button btn, bool enabled)
+        {
+            if (btn == null) return;
+            btn.interactable = enabled;
+            ColorBlock cb = btn.colors;
+            cb.disabledColor = LockedFillColor;
+            btn.colors = cb;
+
+            Text lbl = btn.GetComponentInChildren<Text>();
+            if (lbl != null)
+            {
+                lbl.color = enabled ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark;
+            }
+        }
+
+        private static Image GetButtonBorder(Button btn)
+        {
+            if (btn == null || btn.transform.parent == null) return null;
+            return btn.transform.parent.GetComponent<Image>();
+        }
+
+        private static Text FindSliderLabel(CrtSlider slider)
+        {
+            if (slider == null || slider.transform.parent == null) return null;
+            Transform lblT = slider.transform.parent.Find("Label");
+            return lblT != null ? lblT.GetComponent<Text>() : null;
+        }
+
+        private static string StripCursor(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text.StartsWith(CursorPrefix) ? text.Substring(CursorPrefix.Length) : text;
+        }
+
+        private static void AttachHover(Component target, Action onEnter)
+        {
+            if (target != null) AttachHover(target.gameObject, onEnter);
+        }
+
+        private static void AttachHover(GameObject go, Action onEnter)
+        {
+            if (go == null) return;
+            var h = go.GetComponent<MenuHoverTarget>();
+            if (h == null) h = go.AddComponent<MenuHoverTarget>();
+            h.Init(onEnter);
+        }
+
         private static void SetActive(GameObject go, bool active)
         {
             if (go != null && go.activeSelf != active)
                 go.SetActive(active);
-        }
-
-        private static void SelectButton(Button btn)
-        {
-            if (btn == null || EventSystem.current == null) return;
-            EventSystem.current.SetSelectedGameObject(null);
-            EventSystem.current.SetSelectedGameObject(btn.gameObject);
         }
     }
 }

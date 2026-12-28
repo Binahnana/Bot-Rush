@@ -18,6 +18,10 @@ namespace Phosphor94
         public static readonly Color ScreenBg = Hex("#030803");
         public static readonly Color BgCodeDim = Hex("#0D280D");
         public static readonly Color BgCodeMid = Hex("#174B17");
+        public static readonly Color BgAmberDim = Hex("#2B1C08");
+        public static readonly Color BgAmberMid = Hex("#52350E");
+        public static readonly Color BgCrimsonDim = Hex("#2A0C0C");
+        public static readonly Color BgCrimsonMid = Hex("#4E1515");
 
         public static readonly Color PhosphorDark = Hex("#1A5C1A");
         public static readonly Color PhosphorMain = Hex("#33FF33");

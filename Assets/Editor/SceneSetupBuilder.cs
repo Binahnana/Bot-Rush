@@ -224,6 +224,9 @@ namespace Phosphor94.Editor
             degImg.sprite = whiteSq;
             degImg.color = new Color(0.18f, 0.16f, 0.13f, 0.10f);
             Button degaussBtn = degaussGo.AddComponent<Button>();
+            Navigation degNav = degaussBtn.navigation;
+            degNav.mode = Navigation.Mode.None;
+            degaussBtn.navigation = degNav;
             Text degLabel = CreateText("Label", degaussGo.transform, dosFont, "DG", 16, RetroPalette.BezelRecess, TextAnchor.MiddleCenter);
             StretchFull(degLabel.rectTransform);
 
@@ -285,7 +288,7 @@ namespace Phosphor94.Editor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             SharedSceneRig rig = BuildSharedRig(
-                "MOUSE:CLICK  ESC:BACK\nSELECT SECTOR TO LAUNCH",
+                "A/D:MOVE  SPACE:JUMP S+SPC:DROP\nW/S+SHIFT/K:8-DASH  ESC:BACK",
                 includeCameraRig: false,
                 includeParallax: true);
 
@@ -353,7 +356,7 @@ namespace Phosphor94.Editor
             Button quitBtn = CreateBorderedMenuButton("QuitButton", mainMenuPanel.transform, dosFont, whiteSq, "QUIT GAME", new Vector2(0f, -118f), 300f, 40f, RetroPalette.PhosphorDark, RetroPalette.AmberAccent);
 
             // Bottom progress footer
-            Text progressFooter = CreateText("ProgressFooterText", mainMenuPanel.transform, dosFont, "CLR:0/3  *0/9  BEST:--:--.--", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text progressFooter = CreateText("ProgressFooterText", mainMenuPanel.transform, dosFont, "CLR:0/8  *0/24  BEST:--:--.--", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             progressFooter.rectTransform.anchorMin = progressFooter.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             progressFooter.rectTransform.anchoredPosition = new Vector2(0f, -172f);
             progressFooter.rectTransform.sizeDelta = new Vector2(640f, 28f);
@@ -367,26 +370,27 @@ namespace Phosphor94.Editor
 
             GameObject levelBox = CreateBorderedBox("LevelSelectWindow", levelPanel.transform, whiteSq, 640f, 344f);
 
-            Text levelHeader = CreateText("LevelSelectHeaderText", levelBox.transform, dosFont, "SELECT SECTOR [1/3]", 16, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
+            Text levelHeader = CreateText("LevelSelectHeaderText", levelBox.transform, dosFont, "SELECT SECTOR [1/8] P1/2", 16, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             levelHeader.rectTransform.anchorMin = levelHeader.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             levelHeader.rectTransform.anchoredPosition = new Vector2(0f, 132f);
-            levelHeader.rectTransform.sizeDelta = new Vector2(560f, 28f);
+            levelHeader.rectTransform.sizeDelta = new Vector2(580f, 28f);
 
-            int sectorCount = SectorBuilder.TotalSectors;
-            MainMenuController.LevelRowWidgets[] rows = new MainMenuController.LevelRowWidgets[sectorCount];
-            float[] rowYs = { 68f, 6f, -56f };
-            for (int i = 0; i < sectorCount; i++)
+            const int rowsPerPage = 4;
+            MainMenuController.LevelRowWidgets[] rows = new MainMenuController.LevelRowWidgets[rowsPerPage];
+            float[] rowYs = { 92f, 44f, -4f, -52f };
+            for (int i = 0; i < rowsPerPage; i++)
             {
-                float ry = i < rowYs.Length ? rowYs[i] : (-56f - (i - 2) * 62f);
-                rows[i] = CreateLevelRow($"LevelRow_{i + 1}", levelBox.transform, dosFont, whiteSq, i, ry, playIcon, lockIcon, starEmptyIcon);
+                rows[i] = CreateLevelRow($"LevelRow_{i + 1}", levelBox.transform, dosFont, whiteSq, i, rowYs[i], 42f, playIcon, lockIcon, starEmptyIcon);
             }
 
-            Text levelFeedback = CreateText("LevelFeedbackText", levelBox.transform, dosFont, "SELECT AN UNLOCKED SECTOR", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text levelFeedback = CreateText("LevelFeedbackText", levelBox.transform, dosFont, "PG 1/2  A/D:PAGE  CLICK SECTOR", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             levelFeedback.rectTransform.anchorMin = levelFeedback.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            levelFeedback.rectTransform.anchoredPosition = new Vector2(0f, -104f);
+            levelFeedback.rectTransform.anchoredPosition = new Vector2(0f, -96f);
             levelFeedback.rectTransform.sizeDelta = new Vector2(580f, 24f);
 
-            Button levelBackBtn = CreateMenuButton("LevelBackButton", levelBox.transform, dosFont, whiteSq, "BACK", new Vector2(0f, -138f), 200f, 34f);
+            Button prevPageBtn = CreateMenuButton("PrevPageButton", levelBox.transform, dosFont, whiteSq, "< PREV", new Vector2(-190f, -132f), 132f, 32f);
+            Button levelBackBtn = CreateMenuButton("LevelBackButton", levelBox.transform, dosFont, whiteSq, "BACK", new Vector2(0f, -132f), 140f, 32f);
+            Button nextPageBtn = CreateMenuButton("NextPageButton", levelBox.transform, dosFont, whiteSq, "NEXT >", new Vector2(190f, -132f), 132f, 32f);
             levelPanel.SetActive(false);
 
             // --- SETTINGS PANEL ---
@@ -409,7 +413,9 @@ namespace Phosphor94.Editor
             Button crtToggleBtn = CreateMenuButton("CrtToggleButton", settingsBox.transform, dosFont, whiteSq, "CRT FX: ON", new Vector2(-115f, -10f), 210f, 36f, out Text crtToggleLbl);
             Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", settingsBox.transform, dosFont, whiteSq, "SHAKE: ON", new Vector2(115f, -10f), 210f, 36f, out Text shakeToggleLbl);
 
-            Button resetBtn = CreateMenuButton("ResetProgressButton", settingsBox.transform, dosFont, whiteSq, "RESET PROGRESS", new Vector2(0f, -66f), 280f, 36f, out Text resetLbl);
+            Button unlockAllBtn = CreateMenuButton("UnlockAllButton", settingsBox.transform, dosFont, whiteSq, "UNLOCK ALL", new Vector2(-115f, -66f), 210f, 36f, out Text unlockAllLbl);
+            unlockAllLbl.color = RetroPalette.PhosphorMain;
+            Button resetBtn = CreateMenuButton("ResetProgressButton", settingsBox.transform, dosFont, whiteSq, "RESET PROGRESS", new Vector2(115f, -66f), 210f, 36f, out Text resetLbl);
             resetLbl.color = RetroPalette.AmberAccent;
 
             Button settingsBackBtn = CreateMenuButton("SettingsBackButton", settingsBox.transform, dosFont, whiteSq, "BACK", new Vector2(0f, -124f), 200f, 36f);
@@ -439,6 +445,8 @@ namespace Phosphor94.Editor
             SetRef(mm, "_progressFooterText", progressFooter);
             SetRef(mm, "_levelSelectHeaderText", levelHeader);
             SetRef(mm, "_levelFeedbackText", levelFeedback);
+            SetRef(mm, "_prevPageButton", prevPageBtn);
+            SetRef(mm, "_nextPageButton", nextPageBtn);
             SetRef(mm, "_levelBackButton", levelBackBtn);
             SetRef(mm, "_playIconSprite", playIcon);
             SetRef(mm, "_checkIconSprite", checkIcon);
@@ -453,6 +461,8 @@ namespace Phosphor94.Editor
             SetRef(mm, "_crtToggleLabel", crtToggleLbl);
             SetRef(mm, "_shakeToggleButton", shakeToggleBtn);
             SetRef(mm, "_shakeToggleLabel", shakeToggleLbl);
+            SetRef(mm, "_unlockAllButton", unlockAllBtn);
+            SetRef(mm, "_unlockAllLabel", unlockAllLbl);
             SetRef(mm, "_resetProgressButton", resetBtn);
             SetRef(mm, "_resetProgressLabel", resetLbl);
             SetRef(mm, "_settingsBackButton", settingsBackBtn);
@@ -498,7 +508,7 @@ namespace Phosphor94.Editor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             SharedSceneRig rig = BuildSharedRig(
-                "A/D:MOVE   SPACE:JUMP\nSHIFT/K:DASH  R:RETRY  ESC:SET",
+                "A/D:MOVE  SPACE:JUMP S+SPC:DROP\nW/S+SHIFT/K:8-DASH  R:TRY  ESC",
                 includeCameraRig: true,
                 includeParallax: false);
 
@@ -523,7 +533,7 @@ namespace Phosphor94.Editor
 
             AddHorizontalRule(hudPanel.transform, "HudBottomLine", 0f, RetroPalette.PhosphorDark, whiteSq);
 
-            Text hudSector = CreateText("HudSectorText", hudPanel.transform, dosFont, "S01/03", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleLeft);
+            Text hudSector = CreateText("HudSectorText", hudPanel.transform, dosFont, "S01/08", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleLeft);
             hudSector.rectTransform.anchorMin = new Vector2(0.00f, 0f);
             hudSector.rectTransform.anchorMax = new Vector2(0.17f, 1f);
             hudSector.rectTransform.offsetMin = new Vector2(8f, 0f);
@@ -586,6 +596,9 @@ namespace Phosphor94.Editor
             hsImg.sprite = whiteSq;
             hsImg.color = Color.white;
             Button hudSettingsBtn = hudSetGo.AddComponent<Button>();
+            Navigation hudNav = hudSettingsBtn.navigation;
+            hudNav.mode = Navigation.Mode.None;
+            hudSettingsBtn.navigation = hudNav;
             hudSettingsBtn.targetGraphic = hsImg;
             ColorBlock hcb = hudSettingsBtn.colors;
             hcb.normalColor = RetroPalette.BgCodeDim;
@@ -638,28 +651,41 @@ namespace Phosphor94.Editor
             StretchFull(banText.rectTransform);
             bannerRoot.SetActive(false);
 
-            // --- PAUSE / SETTINGS PANEL (520x356 box, zero overlap) ---
+            // --- PAUSE / SETTINGS PANEL (560x392 box, zero overlap) ---
             GameObject pausePanel = CreateUiObject("PausePanel", root);
             StretchFull(pausePanel.GetComponent<RectTransform>());
             Image pauseMask = pausePanel.AddComponent<Image>();
             pauseMask.sprite = whiteSq;
             pauseMask.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0.74f);
 
-            GameObject pauseBox = CreateBorderedBox("PauseWindow", pausePanel.transform, whiteSq, 520f, 356f);
+            GameObject pauseBox = CreateBorderedBox("PauseWindow", pausePanel.transform, whiteSq, 560f, 392f);
             Text pauseHeader = CreateText("PauseHeader", pauseBox.transform, dosFont, "== SETTINGS // PAUSED ==", 16, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             pauseHeader.rectTransform.anchorMin = pauseHeader.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            pauseHeader.rectTransform.anchoredPosition = new Vector2(0f, 140f);
+            pauseHeader.rectTransform.anchoredPosition = new Vector2(0f, 162f);
             pauseHeader.rectTransform.sizeDelta = new Vector2(460f, 28f);
 
-            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", pauseBox.transform, dosFont, whiteSq, "MUSIC", new Vector2(0f, 94f), 420f, out Text musicValText);
-            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", pauseBox.transform, dosFont, whiteSq, "SFX", new Vector2(0f, 54f), 420f, out Text sfxValText);
+            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", pauseBox.transform, dosFont, whiteSq, "MUSIC", new Vector2(0f, 122f), 420f, out Text musicValText);
+            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", pauseBox.transform, dosFont, whiteSq, "SFX", new Vector2(0f, 84f), 420f, out Text sfxValText);
 
-            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", pauseBox.transform, dosFont, whiteSq, "CRT FX: ON", new Vector2(-108f, 4f), 204f, 34f, out Text crtToggleLbl);
-            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", pauseBox.transform, dosFont, whiteSq, "SHAKE: ON", new Vector2(108f, 4f), 204f, 34f, out Text shakeToggleLbl);
+            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", pauseBox.transform, dosFont, whiteSq, "CRT FX: ON", new Vector2(-108f, 38f), 204f, 34f, out Text crtToggleLbl);
+            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", pauseBox.transform, dosFont, whiteSq, "SHAKE: ON", new Vector2(108f, 38f), 204f, 34f, out Text shakeToggleLbl);
 
-            Button resumeBtn = CreateMenuButton("ResumeButton", pauseBox.transform, dosFont, whiteSq, "RESUME", new Vector2(0f, -48f), 300f, 34f);
-            Button restartBtn = CreateMenuButton("RestartSectorButton", pauseBox.transform, dosFont, whiteSq, "RESTART SECTOR", new Vector2(0f, -90f), 300f, 34f);
-            Button pauseTitleBtn = CreateMenuButton("PauseTitleButton", pauseBox.transform, dosFont, whiteSq, "MAIN MENU", new Vector2(0f, -132f), 300f, 34f);
+            Button resumeBtn = CreateMenuButton("ResumeButton", pauseBox.transform, dosFont, whiteSq, "RESUME", new Vector2(0f, -12f), 300f, 34f);
+            Button restartBtn = CreateMenuButton("RestartSectorButton", pauseBox.transform, dosFont, whiteSq, "RESTART SECTOR", new Vector2(0f, -52f), 300f, 34f);
+            Button pauseTitleBtn = CreateMenuButton("PauseTitleButton", pauseBox.transform, dosFont, whiteSq, "MAIN MENU", new Vector2(0f, -92f), 300f, 34f);
+
+            Text pauseControlsHelp = CreateText(
+                "PauseControlsHelp",
+                pauseBox.transform,
+                dosFont,
+                "A/D:MOVE  W/S:AIM DASH  SHIFT/K\nSPACE:JUMP  S+SPC:DROP  R:RETRY",
+                16,
+                RetroPalette.PhosphorMain,
+                TextAnchor.MiddleCenter);
+            pauseControlsHelp.lineSpacing = 1.15f;
+            pauseControlsHelp.rectTransform.anchorMin = pauseControlsHelp.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            pauseControlsHelp.rectTransform.anchoredPosition = new Vector2(0f, -146f);
+            pauseControlsHelp.rectTransform.sizeDelta = new Vector2(520f, 44f);
             pausePanel.SetActive(false);
 
             // --- ENDED PANEL ---
@@ -669,29 +695,29 @@ namespace Phosphor94.Editor
             endedMask.sprite = whiteSq;
             endedMask.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0.80f);
 
-            GameObject endedBox = CreateBorderedBox("EndedWindow", endedPanel.transform, whiteSq, 500f, 336f);
+            GameObject endedBox = CreateBorderedBox("EndedWindow", endedPanel.transform, whiteSq, 560f, 336f);
             Text endedHeader = CreateText("EndedHeader", endedBox.transform, dosFont, "=== EXECUTION COMPLETE ===", 16, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
             endedHeader.rectTransform.anchorMin = endedHeader.rectTransform.anchorMax = new Vector2(0.5f, 1f);
             endedHeader.rectTransform.anchoredPosition = new Vector2(0f, -36f);
-            endedHeader.rectTransform.sizeDelta = new Vector2(440f, 30f);
+            endedHeader.rectTransform.sizeDelta = new Vector2(510f, 30f);
 
-            Text endedStats = CreateText("EndedStatsText", endedBox.transform, dosFont, "TIME    : 00:00.00\nSTARS   : 0/9\nCRASHES : 000", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text endedStats = CreateText("EndedStatsText", endedBox.transform, dosFont, "TIME    : 00:00.00\nSTARS   : 0/24\nCRASHES : 000", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             endedStats.rectTransform.anchorMin = endedStats.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             endedStats.rectTransform.anchoredPosition = new Vector2(0f, 52f);
-            endedStats.rectTransform.sizeDelta = new Vector2(420f, 76f);
+            endedStats.rectTransform.sizeDelta = new Vector2(460f, 76f);
 
             Text endedBest = CreateText("EndedBestText", endedBox.transform, dosFont, "BEST    : 00:00.00", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             endedBest.rectTransform.anchorMin = endedBest.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             endedBest.rectTransform.anchoredPosition = new Vector2(0f, -14f);
-            endedBest.rectTransform.sizeDelta = new Vector2(420f, 28f);
+            endedBest.rectTransform.sizeDelta = new Vector2(510f, 28f);
 
             Text endedRank = CreateText("EndedRankText", endedBox.transform, dosFont, "RANK: S", 24, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             endedRank.rectTransform.anchorMin = endedRank.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             endedRank.rectTransform.anchoredPosition = new Vector2(0f, -52f);
-            endedRank.rectTransform.sizeDelta = new Vector2(300f, 36f);
+            endedRank.rectTransform.sizeDelta = new Vector2(510f, 36f);
 
-            Button playAgainBtn = CreateMenuButton("PlayAgainButton", endedBox.transform, dosFont, whiteSq, "[SPC] RETRY", new Vector2(-108f, -116f), 200f, 36f);
-            Button endedTitleBtn = CreateMenuButton("EndedTitleButton", endedBox.transform, dosFont, whiteSq, "[ESC] MENU", new Vector2(108f, -116f), 200f, 36f);
+            Button playAgainBtn = CreateMenuButton("PlayAgainButton", endedBox.transform, dosFont, whiteSq, "[SPC] RETRY", new Vector2(-134f, -116f), 256f, 36f);
+            Button endedTitleBtn = CreateMenuButton("EndedTitleButton", endedBox.transform, dosFont, whiteSq, "[ESC] MENU", new Vector2(134f, -116f), 256f, 36f);
             endedPanel.SetActive(false);
 
             // --- FADE OVERLAY ---
@@ -729,10 +755,12 @@ namespace Phosphor94.Editor
             SetRef(uiCtrl, "_crtToggleLabel", crtToggleLbl);
             SetRef(uiCtrl, "_shakeToggleButton", shakeToggleBtn);
             SetRef(uiCtrl, "_shakeToggleLabel", shakeToggleLbl);
+            SetRef(uiCtrl, "_endedHeaderText", endedHeader);
             SetRef(uiCtrl, "_endedStatsText", endedStats);
             SetRef(uiCtrl, "_endedBestText", endedBest);
             SetRef(uiCtrl, "_endedRankText", endedRank);
             SetRef(uiCtrl, "_playAgainButton", playAgainBtn);
+            SetRef(uiCtrl, "_playAgainButtonLabel", playAgainBtn.GetComponentInChildren<Text>());
             SetRef(uiCtrl, "_endedTitleButton", endedTitleBtn);
 
             // --- PLAYER ---
@@ -744,11 +772,14 @@ namespace Phosphor94.Editor
             rb.bodyType = RigidbodyType2D.Dynamic;
             rb.gravityScale = 0f;
             rb.freezeRotation = true;
+            rb.sleepMode = RigidbodySleepMode2D.NeverSleep;
+            rb.sharedMaterial = noFriction;
             rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
             rb.interpolation = RigidbodyInterpolation2D.Interpolate;
 
             BoxCollider2D col = playerGo.AddComponent<BoxCollider2D>();
-            col.size = new Vector2(0.68f, 0.86f);
+            col.size = new Vector2(0.60f, 0.78f);
+            col.edgeRadius = 0.04f;
             col.offset = new Vector2(0f, -0.05f);
             col.sharedMaterial = noFriction;
 
@@ -791,6 +822,8 @@ namespace Phosphor94.Editor
             SetRef(sectorBuilder, "_solidBodySprite", LoadSprite("Tile_SolidBody"));
             SetRef(sectorBuilder, "_codeBlockASprite", LoadSprite("Tile_CodeBlockA"));
             SetRef(sectorBuilder, "_codeBlockBSprite", LoadSprite("Tile_CodeBlockB"));
+            SetRef(sectorBuilder, "_oneWayPlatformSprite", LoadSprite("Tile_OneWayPlatform"));
+            SetRef(sectorBuilder, "_movingPlatformSprite", LoadSprite("Tile_MovingPlatform"));
             SetRef(sectorBuilder, "_crumbleSprite", LoadSprite("Tile_Crumble"));
             SetRef(sectorBuilder, "_crumbleWarnSprite", LoadSprite("Tile_CrumbleWarn"));
             SetRef(sectorBuilder, "_bounceIdleSprite", LoadSprite("Tile_BouncePad"));
@@ -845,6 +878,7 @@ namespace Phosphor94.Editor
             Sprite whiteSq,
             int index,
             float anchoredY,
+            float rowHeight,
             Sprite playIcon,
             Sprite lockIcon,
             Sprite starEmptyIcon)
@@ -854,7 +888,7 @@ namespace Phosphor94.Editor
             RectTransform bRt = borderGo.GetComponent<RectTransform>();
             bRt.anchorMin = bRt.anchorMax = new Vector2(0.5f, 0.5f);
             bRt.anchoredPosition = new Vector2(0f, anchoredY);
-            bRt.sizeDelta = new Vector2(576f, 52f);
+            bRt.sizeDelta = new Vector2(576f, rowHeight);
             Image borderImg = borderGo.AddComponent<Image>();
             borderImg.sprite = whiteSq;
             borderImg.color = index == 0 ? RetroPalette.PhosphorMain : RetroPalette.PhosphorDark;

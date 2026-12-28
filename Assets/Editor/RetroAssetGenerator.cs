@@ -962,6 +962,58 @@ namespace Phosphor94.Editor
                 t.Apply();
                 SavePngAndConfigure(t, $"{SpritesDir}/Sprite_Star.png", true, 16f);
             }
+
+            // Tile_OneWayPlatform (16x16: crisp flat phosphor dual-rail light bridge, yTop 0..3 only, yTop 4..15 fully transparent)
+            {
+                Texture2D t = CreateBlank(16, 16, Color.clear);
+                // yTop=0: bright top surface with subtle main dashes every 4px
+                FillRect(t, 0, 0, 16, 1, bright);
+                for (int x = 3; x < 16; x += 4)
+                    SetPx(t, x, 0, main);
+                // yTop=1: solid phosphor main girder
+                FillRect(t, 0, 1, 16, 1, main);
+                // yTop=2: inner recessed slot with horizontal pulse dashes
+                FillRect(t, 0, 2, 16, 1, bgDeep);
+                for (int x = 1; x < 16; x += 4)
+                {
+                    FillRect(t, x, 2, 2, 1, main);
+                }
+                // yTop=3: flat dark phosphor bottom trim (zero protrusions below)
+                FillRect(t, 0, 3, 16, 1, edgeDark);
+                t.Apply();
+                SavePngAndConfigure(t, $"{SpritesDir}/Tile_OneWayPlatform.png", true, 16f);
+            }
+
+            // Tile_MovingPlatform (16x16: top 10px industrial amber caution rim + phosphor core stripe + bottom slide rail)
+            {
+                Texture2D t = CreateBlank(16, 16, Color.clear);
+                // Top 10px shuttle chassis (yTop: 0..9)
+                FillRect(t, 0, 0, 16, 10, bgDeep);
+                DrawRectOutline(t, 0, 0, 16, 10, amber);
+                // Top caution rim with bright highlights
+                FillRect(t, 0, 0, 16, 1, amberBright);
+                FillRect(t, 0, 1, 16, 2, amber);
+                for (int x = 1; x < 15; x += 4)
+                {
+                    FillRect(t, x, 1, 2, 2, RetroPalette.ScreenBg);
+                }
+                // Phosphor green core energy stripe across middle
+                FillRect(t, 1, 4, 14, 3, edgeDark);
+                FillRect(t, 2, 5, 12, 1, main);
+                SetPx(t, 4, 5, bright);
+                SetPx(t, 7, 5, bright);
+                SetPx(t, 8, 5, bright);
+                SetPx(t, 11, 5, bright);
+                // Bottom mechanical rail / slide teeth details
+                FillRect(t, 0, 8, 16, 2, edgeDark);
+                FillRect(t, 1, 8, 14, 1, amber);
+                for (int x = 2; x < 15; x += 4)
+                {
+                    FillRect(t, x, 9, 2, 1, amberBright);
+                }
+                t.Apply();
+                SavePngAndConfigure(t, $"{SpritesDir}/Tile_MovingPlatform.png", true, 16f);
+            }
         }
 
         // ============================================================

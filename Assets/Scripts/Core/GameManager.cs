@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
@@ -41,9 +42,12 @@ namespace Phosphor94
         private readonly HashSet<int> _collectedStarIndices = new HashSet<int>();
         private bool _isTransitioning;
         private bool _isRespawning;
+        private Coroutine _respawnCoroutine;
         private float _hitstopRemaining;
         private bool _hitstopActive;
         private bool _startedFromFirstSector;
+        private int _runStartSector;
+        private int _sectorsClearedInRun;
 
         private void Awake()
         {
@@ -68,10 +72,13 @@ namespace Phosphor94
 
         private void Start()
         {
+            CancelPendingRespawn();
             int startSector = Mathf.Clamp(LevelProgressManager.PendingStartSector, 0, Mathf.Max(0, _sectorBuilder.SectorCount - 1));
             CurrentSectorIndex = startSector;
+            _runStartSector = startSector;
             _startedFromFirstSector = (startSector == 0);
             Time.timeScale = 1f;
+            EventSystem.current?.SetSelectedGameObject(null);
             _hitstopActive = false;
             _isRespawning = false;
             _isTransitioning = false;
@@ -81,10 +88,12 @@ namespace Phosphor94
             BestTime = LevelProgressManager.GetBestRunTime();
             RunStarsCollected = 0;
             RunStarsTotal = 0;
+            _sectorsClearedInRun = 0;
 
             _sectorBuilder.LoadSector(startSector);
             BeginSectorStarTracking();
             _checkpointPos = _sectorBuilder.SpawnPosition;
+            _player.ClearDebugInput();
             _player.ResetForSpawn(_checkpointPos);
             _player.SetControlEnabled(true);
 
@@ -95,7 +104,7 @@ namespace Phosphor94
 
             State = GameState.Playing;
             _ui?.ShowHud();
-            _ui?.ShowBanner(_sectorBuilder.GetSectorTitle(startSector), RetroPalette.PhosphorMain, 1.5f);
+            ShowSectorEntryBanner(startSector);
             _bezel?.SetPowerLedState(GameState.Playing);
             _bezel?.PlayBootAnimation();
             RetroAudioManager.Instance?.SetPausedDuck(false);
@@ -103,6 +112,11 @@ namespace Phosphor94
 
         private void Update()
         {
+            if (!_hitstopActive && State == GameState.Playing && !_isTransitioning && Time.timeScale < 0.99f)
+            {
+                Time.timeScale = 1f;
+            }
+
             // Centralized hitstop manager (never conflicts with Pause)
             if (_hitstopActive)
             {
@@ -158,7 +172,7 @@ namespace Phosphor94
             {
                 if (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
                 {
-                    StartNewGame();
+                    RetryRun();
                 }
                 else if (kb.escapeKey.wasPressedThisFrame)
                 {
@@ -177,7 +191,19 @@ namespace Phosphor94
 
         public void StartNewGame()
         {
+            StartRunFromSector(0);
+        }
+
+        public void RetryRun()
+        {
+            StartRunFromSector(_runStartSector);
+        }
+
+        private void StartRunFromSector(int sectorIndex)
+        {
             if (_isTransitioning) return;
+            sectorIndex = Mathf.Clamp(sectorIndex, 0, Mathf.Max(0, _sectorBuilder.SectorCount - 1));
+            CancelPendingRespawn();
             RetroAudioManager.Instance?.PlayBoot();
             StartCoroutine(TransitionRoutine(() =>
             {
@@ -187,15 +213,21 @@ namespace Phosphor94
                 RunTime = 0f;
                 CrashCount = 0;
                 IsNewBest = false;
-                CurrentSectorIndex = 0;
-                _startedFromFirstSector = true;
+                BestTime = LevelProgressManager.GetBestRunTime();
+                CurrentSectorIndex = sectorIndex;
+                _runStartSector = sectorIndex;
+                _startedFromFirstSector = (sectorIndex == 0);
                 RunStarsCollected = 0;
                 RunStarsTotal = 0;
+                _sectorsClearedInRun = 0;
 
-                _sectorBuilder.LoadSector(0);
+                _sectorBuilder.LoadSector(sectorIndex);
                 BeginSectorStarTracking();
                 _checkpointPos = _sectorBuilder.SpawnPosition;
+                _player.ClearDebugInput();
                 _player.ResetForSpawn(_checkpointPos);
+                Time.timeScale = 1f;
+                EventSystem.current?.SetSelectedGameObject(null);
                 _player.SetControlEnabled(true);
 
                 _cameraRig.SetLevelBounds(_sectorBuilder.CurrentBounds);
@@ -205,7 +237,7 @@ namespace Phosphor94
                 State = GameState.Playing;
                 RetroAudioManager.Instance?.SetPausedDuck(false);
                 _ui?.ShowHud();
-                _ui?.ShowBanner(_sectorBuilder.GetSectorTitle(0), RetroPalette.PhosphorMain, 1.5f);
+                ShowSectorEntryBanner(sectorIndex);
                 _bezel?.SetPowerLedState(GameState.Playing);
             }));
         }
@@ -220,7 +252,7 @@ namespace Phosphor94
 
         public void PauseGame()
         {
-            if (State != GameState.Playing) return;
+            if (State != GameState.Playing || _isRespawning || _isTransitioning) return;
             State = GameState.Paused;
             _hitstopActive = false;
             Time.timeScale = 0f;
@@ -246,6 +278,7 @@ namespace Phosphor94
         public void RestartCurrentSector()
         {
             if (_isTransitioning) return;
+            CancelPendingRespawn();
             Time.timeScale = 1f;
             _hitstopActive = false;
             _isRespawning = false;
@@ -270,8 +303,19 @@ namespace Phosphor94
         public void ReturnToMainMenu()
         {
             if (_isTransitioning) return;
+            CancelPendingRespawn();
             RetroAudioManager.Instance?.PlayUiClick();
             StartCoroutine(ReturnToMainMenuRoutine());
+        }
+
+        private void CancelPendingRespawn()
+        {
+            if (_respawnCoroutine != null)
+            {
+                StopCoroutine(_respawnCoroutine);
+                _respawnCoroutine = null;
+            }
+            _isRespawning = false;
         }
 
         private IEnumerator ReturnToMainMenuRoutine()
@@ -315,7 +359,7 @@ namespace Phosphor94
             if (opened)
             {
                 RetroCameraRig.Instance?.Shake(0.14f, 0.14f);
-                _ui?.ShowBanner("ACCESS GRANTED // GATE OPEN", RetroPalette.PhosphorBright, 1.0f);
+                _ui?.ShowBanner($"CH{channel} ACCESS GRANTED // GATE OPEN", RetroPalette.PhosphorBright, 1.0f);
             }
         }
 
@@ -330,12 +374,16 @@ namespace Phosphor94
         public void OnPlayerDeath()
         {
             if (State != GameState.Playing || _isRespawning || _isTransitioning) return;
-            StartCoroutine(DeathRespawnRoutine());
+            _respawnCoroutine = StartCoroutine(DeathRespawnRoutine());
         }
 
         private IEnumerator DeathRespawnRoutine()
         {
             _isRespawning = true;
+            _hitstopActive = false;
+            _hitstopRemaining = 0f;
+            if (State == GameState.Playing)
+                Time.timeScale = 1f;
             CrashCount++;
             _player.SetControlEnabled(false);
             _player.SetDeadVisual();
@@ -353,12 +401,17 @@ namespace Phosphor94
                 yield return null;
             }
 
+            _hitstopActive = false;
+            _hitstopRemaining = 0f;
+            if (State == GameState.Playing)
+                Time.timeScale = 1f;
             _sectorBuilder.ResetDynamicObjects();
             _player.ResetForSpawn(_checkpointPos);
             _player.SetControlEnabled(true);
             _cameraRig.SnapToTarget();
             _bezel?.SetPowerLedState(GameState.Playing);
             _isRespawning = false;
+            _respawnCoroutine = null;
         }
 
         public void OnSectorCleared()
@@ -367,6 +420,7 @@ namespace Phosphor94
 
             LevelProgressManager.MarkSectorCleared(CurrentSectorIndex);
             LevelProgressManager.RecordSectorStars(CurrentSectorIndex, SectorStarsCollected);
+            _sectorsClearedInRun++;
 
             RetroAudioManager.Instance?.PlaySectorClear();
             _player.SetControlEnabled(false);
@@ -400,8 +454,10 @@ namespace Phosphor94
 
             yield return _ui?.FadeRoutine(1f, 0f, 0.22f);
 
+            Time.timeScale = 1f;
+            EventSystem.current?.SetSelectedGameObject(null);
             _player.SetControlEnabled(true);
-            _ui?.ShowBanner(_sectorBuilder.GetSectorTitle(CurrentSectorIndex), RetroPalette.PhosphorMain, 1.5f);
+            ShowSectorEntryBanner(CurrentSectorIndex);
             _isTransitioning = false;
         }
 
@@ -411,21 +467,39 @@ namespace Phosphor94
             Time.timeScale = 1f;
             _hitstopActive = false;
 
-            IsNewBest = _startedFromFirstSector && LevelProgressManager.TryRecordBestRunTime(RunTime);
+            bool isFullRun = _startedFromFirstSector && _sectorsClearedInRun >= _sectorBuilder.SectorCount;
+            IsNewBest = isFullRun && LevelProgressManager.TryRecordBestRunTime(RunTime);
             BestTime = LevelProgressManager.GetBestRunTime();
-            if (BestTime < 0f) BestTime = RunTime;
 
-            string rank = ComputeRank(RunTime, CrashCount);
-            _ui?.ShowEnded(RunTime, CrashCount, RunStarsCollected, RunStarsTotal, BestTime, rank, IsNewBest);
+            string rank = isFullRun ? ComputeRank(RunTime, CrashCount, _sectorsClearedInRun) : string.Empty;
+            _ui?.ShowEnded(RunTime, CrashCount, RunStarsCollected, RunStarsTotal, BestTime, rank, IsNewBest, isFullRun, _runStartSector, _sectorBuilder.SectorCount);
             _bezel?.SetPowerLedState(GameState.Ended);
             RetroVfxManager.Instance?.PlaySectorClearBurst(_player.transform.position + Vector3.up * 0.5f);
         }
 
-        private static string ComputeRank(float time, int crashes)
+        private void ShowSectorEntryBanner(int sectorIndex)
         {
-            if (crashes == 0 && time <= 35f) return "S+";
-            if (crashes <= 2 && time <= 48f) return "S";
-            if (crashes <= 6 && time <= 75f) return "A";
+            if (_sectorBuilder == null) return;
+            Color accent = RetroPalette.PhosphorMain;
+            switch (_sectorBuilder.GetSectorTheme(sectorIndex))
+            {
+                case SectorTheme.AmberTerminal:
+                    accent = RetroPalette.AmberBright;
+                    break;
+                case SectorTheme.CrimsonAlert:
+                    accent = RetroPalette.CrimsonHazard;
+                    break;
+            }
+            string title = $"S{(sectorIndex + 1):00} // {SectorBuilder.GetStaticSectorShortName(sectorIndex)} [{_sectorBuilder.GetSectorTag(sectorIndex)}]";
+            _ui?.ShowBanner(title, accent, 1.5f);
+        }
+
+        private static string ComputeRank(float time, int crashes, int sectorsCleared)
+        {
+            int s = Mathf.Max(1, sectorsCleared);
+            if (crashes == 0 && time <= s * 14f) return "S+";
+            if (crashes <= s && time <= s * 22f) return "S";
+            if (crashes <= s * 2 + 1 && time <= s * 34f) return "A";
             return "B";
         }
 

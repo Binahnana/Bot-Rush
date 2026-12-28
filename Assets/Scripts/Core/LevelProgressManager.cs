@@ -125,6 +125,12 @@ namespace Phosphor94
             }
         }
 
+        public static void UnlockAllSectors()
+        {
+            PlayerPrefs.SetInt(HighestUnlockedKey, Mathf.Max(0, TotalSectors - 1));
+            PlayerPrefs.Save();
+        }
+
         public static void ResetProgress()
         {
             PlayerPrefs.SetInt(HighestUnlockedKey, 0);

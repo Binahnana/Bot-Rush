@@ -1,0 +1,19 @@
+Second-round issue: standing state while riding an ascending MovingPlatform
+90s-latformer, 2026-12-28, Unity Play Mode.
+
+Observed before the round-2 fix:
+- Reached the lower vertical elevator top in Sector 7 (x=25.5, range y=6..14).
+- Player was carried upward: p=(25.83,7.47), platform y=6.44, StepDelta.y=+0.028.
+- IsGrounded=false and linearVelocity.y=+1.71 while supported on the rising platform.
+- This also meant _standingPlatform was cleared and dash could not be restored while
+  airborne after landing on the ascending lift.
+- The original report also claimed a Space re-press failed, but that specific script
+  had never released Space before pressing again. Treat that part as an invalid test;
+  the grounded-state observation and its control/refill consequences remain valid.
+
+Retest after Gemini round-2 fix, with the same real InputSystem keys:
+- On contact just after landing: IsGrounded=false at the first contact frame;
+  after releasing all keys for 50 ms while still ascending: IsGrounded=true.
+- New press of Space at p.y=7.51, mp.y=6.51: after 110 ms p.y=8.99, vy=+11.9,
+  IsGrounded=false -> the jump fires cleanly off the rising lift.
+- No crash during the retest.

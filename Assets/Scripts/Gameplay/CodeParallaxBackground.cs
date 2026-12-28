@@ -17,6 +17,7 @@ namespace Phosphor94
         private MeshRenderer _codeRenderer;
         private Material _gridMat;
         private Material _codeMat;
+        private SectorTheme _currentTheme = SectorTheme.PhosphorGreen;
 
         private const float GridParallax = 0.15f;
         private const float CodeParallax = 0.35f;
@@ -28,6 +29,30 @@ namespace Phosphor94
 
             BuildLayer("Bg_GridLayer", _gridTexture, -50, new Vector2(40f, 24f), 4f, RetroPalette.WithAlpha(RetroPalette.BgCodeMid, 0.24f), out _gridRenderer, out _gridMat);
             BuildLayer("Bg_CodeLayer", _codeTexture, -40, new Vector2(40f, 24f), 8f, RetroPalette.WithAlpha(RetroPalette.BgCodeMid, 0.34f), out _codeRenderer, out _codeMat);
+            ApplyTheme(_currentTheme);
+        }
+
+        public void ApplyTheme(SectorTheme theme)
+        {
+            _currentTheme = theme;
+            Color mid;
+            switch (theme)
+            {
+                case SectorTheme.AmberTerminal:
+                    mid = RetroPalette.BgAmberMid;
+                    break;
+                case SectorTheme.CrimsonAlert:
+                    mid = RetroPalette.BgCrimsonMid;
+                    break;
+                default:
+                    mid = RetroPalette.BgCodeMid;
+                    break;
+            }
+
+            if (_gridMat != null)
+                _gridMat.color = RetroPalette.WithAlpha(mid, 0.24f);
+            if (_codeMat != null)
+                _codeMat.color = RetroPalette.WithAlpha(mid, 0.34f);
         }
 
         private void OnDestroy()
