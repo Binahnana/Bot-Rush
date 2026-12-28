@@ -1,0 +1,332 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace Phosphor94
+{
+    public class TerminalUIController : MonoBehaviour
+    {
+        [Header("Root Panels")]
+        [SerializeField] private GameObject _titlePanel;
+        [SerializeField] private GameObject _hudPanel;
+        [SerializeField] private GameObject _pausePanel;
+        [SerializeField] private GameObject _endedPanel;
+
+        [Header("Title Elements")]
+        [SerializeField] private Text _titlePromptText;
+        [SerializeField] private Button _titleStartButton;
+
+        [Header("HUD Elements")]
+        [SerializeField] private Text _hudSectorText;
+        [SerializeField] private Image _hudStarIcon;
+        [SerializeField] private Text _hudStarText;
+        [SerializeField] private Text _hudTimeText;
+        [SerializeField] private Text _hudStatusText;
+        [SerializeField] private Button _hudSettingsButton;
+
+        [Header("Banner & Overlay")]
+        [SerializeField] private GameObject _bannerRoot;
+        [SerializeField] private Image _bannerBorderImage;
+        [SerializeField] private Text _bannerText;
+        [SerializeField] private Image _fadeOverlay;
+
+        [Header("Pause Elements")]
+        [SerializeField] private Button _resumeButton;
+        [SerializeField] private Button _restartSectorButton;
+        [SerializeField] private Button _pauseTitleButton;
+        [SerializeField] private Slider _musicSlider;
+        [SerializeField] private Slider _sfxSlider;
+        [SerializeField] private Text _musicValueText;
+        [SerializeField] private Text _sfxValueText;
+        [SerializeField] private Button _crtToggleButton;
+        [SerializeField] private Text _crtToggleLabel;
+        [SerializeField] private Button _shakeToggleButton;
+        [SerializeField] private Text _shakeToggleLabel;
+
+        [Header("Ended Elements")]
+        [SerializeField] private Text _endedStatsText;
+        [SerializeField] private Text _endedBestText;
+        [SerializeField] private Text _endedRankText;
+        [SerializeField] private Button _playAgainButton;
+        [SerializeField] private Button _endedTitleButton;
+
+        private Coroutine _bannerCoroutine;
+        private Coroutine _flashCoroutine;
+
+        private void Awake()
+        {
+            WireListeners();
+            SyncSliders();
+            if (_bannerRoot != null) _bannerRoot.SetActive(false);
+            if (_fadeOverlay != null) _fadeOverlay.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0f);
+        }
+
+        private void WireListeners()
+        {
+            if (_titleStartButton != null)
+                _titleStartButton.onClick.AddListener(() => GameManager.Instance?.StartNewGame());
+            if (_hudSettingsButton != null)
+                _hudSettingsButton.onClick.AddListener(() => GameManager.Instance?.PauseGame());
+            if (_resumeButton != null)
+                _resumeButton.onClick.AddListener(() => GameManager.Instance?.ResumeGame());
+            if (_restartSectorButton != null)
+                _restartSectorButton.onClick.AddListener(() => GameManager.Instance?.RestartCurrentSector());
+            if (_pauseTitleButton != null)
+                _pauseTitleButton.onClick.AddListener(() => GameManager.Instance?.ReturnToMainMenu());
+            if (_playAgainButton != null)
+                _playAgainButton.onClick.AddListener(() => GameManager.Instance?.StartNewGame());
+            if (_endedTitleButton != null)
+                _endedTitleButton.onClick.AddListener(() => GameManager.Instance?.ReturnToMainMenu());
+
+            if (_musicSlider != null)
+            {
+                _musicSlider.onValueChanged.AddListener(val =>
+                {
+                    GameSettings.MusicVolume = val;
+                    if (_musicValueText != null) _musicValueText.text = $"{Mathf.RoundToInt(val * 100f)}%";
+                });
+            }
+
+            if (_sfxSlider != null)
+            {
+                _sfxSlider.onValueChanged.AddListener(val =>
+                {
+                    GameSettings.SfxVolume = val;
+                    if (_sfxValueText != null) _sfxValueText.text = $"{Mathf.RoundToInt(val * 100f)}%";
+                });
+            }
+
+            if (_crtToggleButton != null)
+            {
+                _crtToggleButton.onClick.AddListener(() =>
+                {
+                    GameSettings.CrtEffectEnabled = !GameSettings.CrtEffectEnabled;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    SyncSliders();
+                });
+            }
+
+            if (_shakeToggleButton != null)
+            {
+                _shakeToggleButton.onClick.AddListener(() =>
+                {
+                    GameSettings.ScreenShakeEnabled = !GameSettings.ScreenShakeEnabled;
+                    RetroAudioManager.Instance?.PlayUiClick();
+                    SyncSliders();
+                });
+            }
+        }
+
+        private void SyncSliders()
+        {
+            if (_musicSlider != null)
+            {
+                float mv = GameSettings.MusicVolume;
+                _musicSlider.SetValueWithoutNotify(mv);
+                if (_musicValueText != null) _musicValueText.text = $"{Mathf.RoundToInt(mv * 100f)}%";
+            }
+            if (_sfxSlider != null)
+            {
+                float sv = GameSettings.SfxVolume;
+                _sfxSlider.SetValueWithoutNotify(sv);
+                if (_sfxValueText != null) _sfxValueText.text = $"{Mathf.RoundToInt(sv * 100f)}%";
+            }
+            if (_crtToggleLabel != null)
+            {
+                bool on = GameSettings.CrtEffectEnabled;
+                _crtToggleLabel.text = on ? "CRT FX: ON" : "CRT FX: OFF";
+                _crtToggleLabel.color = on ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
+            }
+            if (_shakeToggleLabel != null)
+            {
+                bool on = GameSettings.ScreenShakeEnabled;
+                _shakeToggleLabel.text = on ? "SHAKE: ON" : "SHAKE: OFF";
+                _shakeToggleLabel.color = on ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
+            }
+        }
+
+        private void Update()
+        {
+            if (_titlePanel != null && _titlePanel.activeSelf && _titlePromptText != null)
+            {
+                float alpha = Mathf.Lerp(0.45f, 1.0f, (Mathf.Sin(Time.unscaledTime * 4.5f) + 1f) * 0.5f);
+                _titlePromptText.color = RetroPalette.WithAlpha(RetroPalette.AmberAccent, alpha);
+                string cursor = (Mathf.FloorToInt(Time.unscaledTime * 2.5f) % 2 == 0) ? "_" : " ";
+                _titlePromptText.text = $"> PRESS [SPACE] TO BOOT {cursor}";
+            }
+        }
+
+        public void ShowTitle()
+        {
+            SetActive(_titlePanel, true);
+            SetActive(_hudPanel, false);
+            SetActive(_pausePanel, false);
+            SetActive(_endedPanel, false);
+            SetActive(_bannerRoot, false);
+            SelectButton(_titleStartButton);
+        }
+
+        public void ShowHud()
+        {
+            SetActive(_titlePanel, false);
+            SetActive(_hudPanel, true);
+            SetActive(_pausePanel, false);
+            SetActive(_endedPanel, false);
+            ClearSelection();
+        }
+
+        public void ShowPause()
+        {
+            SyncSliders();
+            SetActive(_pausePanel, true);
+            SelectButton(_resumeButton);
+        }
+
+        public void HidePause()
+        {
+            SetActive(_pausePanel, false);
+            ClearSelection();
+        }
+
+        public void ShowEnded(float time, int crashes, int starsCollected, int starsTotal, float bestTime, string rank, bool isNewBest)
+        {
+            SetActive(_titlePanel, false);
+            SetActive(_hudPanel, false);
+            SetActive(_pausePanel, false);
+            SetActive(_endedPanel, true);
+            SetActive(_bannerRoot, false);
+
+            if (_endedStatsText != null)
+            {
+                _endedStatsText.text =
+                    $"TIME    : {GameManager.FormatTime(time)}\n" +
+                    $"STARS   : {starsCollected}/{starsTotal}\n" +
+                    $"CRASHES : {crashes:000}";
+            }
+
+            if (_endedBestText != null)
+            {
+                string tag = isNewBest ? " [NEW!]" : "";
+                _endedBestText.text = $"BEST    : {GameManager.FormatTime(bestTime)}{tag}";
+                _endedBestText.color = isNewBest ? RetroPalette.AmberBright : RetroPalette.PhosphorMain;
+            }
+
+            if (_endedRankText != null)
+            {
+                _endedRankText.text = $"RANK: {rank}";
+                _endedRankText.color = rank.StartsWith("S") ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
+            }
+
+            SelectButton(_playAgainButton);
+        }
+
+        public void UpdateHud(int sectorNum, int sectorTotal, int starsCollected, int starsTotal, float runTime, int crashes, bool canDash)
+        {
+            if (_hudSectorText != null)
+                _hudSectorText.text = $"S{sectorNum:00}/{sectorTotal:00}";
+
+            if (_hudStarText != null)
+            {
+                bool allStars = starsTotal > 0 && starsCollected >= starsTotal;
+                Color starCol = allStars ? RetroPalette.AmberBright : RetroPalette.AmberAccent;
+                _hudStarText.text = $"{starsCollected}/{starsTotal}";
+                _hudStarText.color = starCol;
+                if (_hudStarIcon != null)
+                    _hudStarIcon.color = starCol;
+            }
+
+            if (_hudTimeText != null)
+                _hudTimeText.text = GameManager.FormatTime(runTime);
+
+            if (_hudStatusText != null)
+            {
+                string dashStr = canDash ? "OK" : "--";
+                _hudStatusText.text = $"ERR:{crashes:000} D:{dashStr}";
+                _hudStatusText.color = canDash ? RetroPalette.PhosphorMain : RetroPalette.AmberAccent;
+            }
+        }
+
+        public void ShowBanner(string message, Color color, float duration)
+        {
+            if (_bannerRoot == null || _bannerText == null) return;
+            if (_bannerCoroutine != null) StopCoroutine(_bannerCoroutine);
+            _bannerCoroutine = StartCoroutine(BannerRoutine(message, color, duration));
+        }
+
+        private IEnumerator BannerRoutine(string message, Color color, float duration)
+        {
+            _bannerRoot.SetActive(true);
+            _bannerText.text = message;
+            _bannerText.color = color;
+            if (_bannerBorderImage != null)
+                _bannerBorderImage.color = color;
+
+            RectTransform rt = _bannerRoot.GetComponent<RectTransform>();
+            Vector3 startScale = new Vector3(0.85f, 1.15f, 1f);
+            yield return Ease.Tween(0.16f, t =>
+            {
+                if (rt != null) rt.localScale = Vector3.LerpUnclamped(startScale, Vector3.one, t);
+            }, Ease.OutBack, true);
+
+            yield return new WaitForSecondsRealtime(duration);
+
+            yield return Ease.Tween(0.16f, t =>
+            {
+                _bannerText.color = RetroPalette.WithAlpha(color, 1f - t);
+                if (_bannerBorderImage != null)
+                    _bannerBorderImage.color = RetroPalette.WithAlpha(color, 1f - t);
+            }, Ease.OutCubic, true);
+
+            _bannerRoot.SetActive(false);
+            _bannerCoroutine = null;
+        }
+
+        public IEnumerator FadeRoutine(float fromAlpha, float toAlpha, float duration)
+        {
+            if (_fadeOverlay == null) yield break;
+            Color c = RetroPalette.ScreenBg;
+            yield return Ease.Tween(duration, t =>
+            {
+                float a = Mathf.Lerp(fromAlpha, toAlpha, t);
+                _fadeOverlay.color = RetroPalette.WithAlpha(c, a);
+            }, Ease.InOutQuad, true);
+        }
+
+        public void FlashColor(Color color, float duration)
+        {
+            if (_fadeOverlay == null) return;
+            if (_flashCoroutine != null) StopCoroutine(_flashCoroutine);
+            _flashCoroutine = StartCoroutine(FlashRoutine(color, duration));
+        }
+
+        private IEnumerator FlashRoutine(Color color, float duration)
+        {
+            float baseAlpha = color.a;
+            yield return Ease.Tween(duration, t =>
+            {
+                _fadeOverlay.color = RetroPalette.WithAlpha(color, Mathf.Lerp(baseAlpha, 0f, t));
+            }, Ease.OutCubic, true);
+            _flashCoroutine = null;
+        }
+
+        private static void SetActive(GameObject go, bool active)
+        {
+            if (go != null && go.activeSelf != active)
+                go.SetActive(active);
+        }
+
+        private static void SelectButton(Button btn)
+        {
+            if (btn == null || EventSystem.current == null) return;
+            EventSystem.current.SetSelectedGameObject(null);
+            EventSystem.current.SetSelectedGameObject(btn.gameObject);
+        }
+
+        private static void ClearSelection()
+        {
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
+        }
+    }
+}
