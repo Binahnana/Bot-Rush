@@ -22,7 +22,18 @@ namespace Phosphor94
         private float _shakeTimer;
         private float _titleDir = 1f;
         private bool _titleMode = true;
+        private bool _editorMode;
+        private bool _cinematicMode;
+        private Transform _cinematicFollowTarget;
+        private Vector2 _cinematicFollowOffset;
+        private bool _cinematicPanning;
+        private int _cinematicToken;
+        private RetroPlayerController _targetController;
+        private const float DefaultOrthoSize = 6.75f;
         private Vector3 _basePos;
+
+        public bool EditorMode => _editorMode;
+        public Camera Cam => _cam;
 
         private void Awake()
         {
@@ -45,26 +56,122 @@ namespace Phosphor94
         public void SetTarget(Transform target)
         {
             _target = target;
+            _targetController = target != null ? target.GetComponent<RetroPlayerController>() : null;
         }
 
         public void SetLevelBounds(Bounds bounds)
         {
             _levelBounds = bounds;
             _hasBounds = true;
-            SnapToTarget();
+            if (!_editorMode && !_cinematicMode)
+                SnapToTarget();
         }
 
         public void SetTitleMode(bool titleMode)
         {
-            _titleMode = titleMode;
             if (titleMode)
             {
+                ClearCinematicMode(false);
+                _titleMode = true;
                 _titleDir = 1f;
             }
             else
             {
+                _titleMode = false;
+                if (!_editorMode)
+                    SnapToTarget();
+            }
+        }
+
+        public void SetEditorMode(bool enabled)
+        {
+            _editorMode = enabled;
+            _cinematicToken++;
+            _cinematicMode = false;
+            _cinematicFollowTarget = null;
+            _cinematicPanning = false;
+            _shakeTimer = 0f;
+            _shakeAmp = 0f;
+            if (enabled)
+            {
+                _titleMode = false;
+            }
+            else
+            {
+                if (_cam != null) _cam.orthographicSize = DefaultOrthoSize;
                 SnapToTarget();
             }
+        }
+
+        public System.Collections.IEnumerator PanAndZoomToTarget(Transform target, float targetOrthoSize, float duration, Vector2 offset = default)
+        {
+            if (_editorMode) yield break;
+
+            int token = ++_cinematicToken;
+            _cinematicMode = true;
+            _cinematicFollowTarget = target;
+            _cinematicFollowOffset = offset;
+            _cinematicPanning = true;
+            _titleMode = false;
+
+            Vector3 startPos = _basePos;
+            float startOrtho = _cam != null ? _cam.orthographicSize : DefaultOrthoSize;
+            float elapsed = 0f;
+            duration = Mathf.Max(0.05f, duration);
+
+            while (elapsed < duration && _cinematicMode && !_editorMode && token == _cinematicToken)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float u = Mathf.Clamp01(elapsed / duration);
+                float ease = u < 0.5f ? 2f * u * u : 1f - Mathf.Pow(-2f * u + 2f, 2f) * 0.5f;
+
+                if (_cam != null)
+                    _cam.orthographicSize = Mathf.Lerp(startOrtho, targetOrthoSize, ease);
+
+                if (target != null)
+                {
+                    Vector3 goal = new Vector3(target.position.x + offset.x, target.position.y + offset.y, -10f);
+                    goal = ClampToBounds(goal);
+                    _basePos = Vector3.Lerp(startPos, goal, ease);
+                    _basePos.z = -10f;
+                }
+
+                yield return null;
+            }
+
+            if (token == _cinematicToken && _cinematicMode && !_editorMode)
+            {
+                if (_cam != null)
+                    _cam.orthographicSize = targetOrthoSize;
+                if (target != null)
+                {
+                    Vector3 goal = new Vector3(target.position.x + offset.x, target.position.y + offset.y, -10f);
+                    _basePos = ClampToBounds(goal);
+                }
+                _cinematicPanning = false;
+            }
+        }
+
+        public void ClearCinematicMode(bool snapToTarget = false)
+        {
+            _cinematicToken++;
+            _cinematicMode = false;
+            _cinematicFollowTarget = null;
+            _cinematicPanning = false;
+            if (_cam != null && !_editorMode)
+                _cam.orthographicSize = DefaultOrthoSize;
+            if (snapToTarget && !_editorMode)
+                SnapToTarget();
+        }
+
+        public void SetEditorView(Vector3 pos, float orthoSize)
+        {
+            _basePos = new Vector3(pos.x, pos.y, -10f);
+            transform.position = _basePos;
+            if (_cam != null)
+                _cam.orthographicSize = orthoSize;
+            if (RetroVfxManager.Instance != null)
+                RetroVfxManager.Instance.FollowAmbientCenter(_basePos);
         }
 
         public void SnapToTarget()
@@ -78,7 +185,7 @@ namespace Phosphor94
 
         public void Shake(float amplitude, float duration = 0.16f)
         {
-            if (!GameSettings.ScreenShakeEnabled) return;
+            if (_editorMode || !GameSettings.ScreenShakeEnabled) return;
             if (amplitude >= _shakeAmp || _shakeTimer <= 0f)
             {
                 _shakeAmp = amplitude;
@@ -89,9 +196,25 @@ namespace Phosphor94
 
         private void LateUpdate()
         {
+            if (_editorMode)
+                return;
+
             float dt = Time.unscaledDeltaTime;
 
-            if (_titleMode)
+            if (_cinematicMode)
+            {
+                if (!_cinematicPanning && _cinematicFollowTarget != null)
+                {
+                    Vector3 desired = new Vector3(
+                        _cinematicFollowTarget.position.x + _cinematicFollowOffset.x,
+                        _cinematicFollowTarget.position.y + _cinematicFollowOffset.y,
+                        -10f);
+                    desired = ClampToBounds(desired);
+                    _basePos = Vector3.Lerp(_basePos, desired, 1f - Mathf.Exp(-7.5f * dt));
+                    _basePos.z = -10f;
+                }
+            }
+            else if (_titleMode)
             {
                 float halfW = _cam != null ? _cam.orthographicSize * _cam.aspect : 10f;
                 float minX = _levelBounds.min.x + halfW;
@@ -120,9 +243,7 @@ namespace Phosphor94
             }
             else if (_target != null)
             {
-                float facing = 1f;
-                var pc = _target.GetComponent<RetroPlayerController>();
-                if (pc != null) facing = pc.FacingDir;
+                float facing = _targetController != null ? _targetController.FacingDir : 1f;
 
                 _currentLookAhead = Mathf.Lerp(_currentLookAhead, facing * _lookAhead, 1f - Mathf.Exp(-_lookAheadLerp * Time.deltaTime));
                 Vector3 desired = new Vector3(_target.position.x + _currentLookAhead, _target.position.y + 0.55f, -10f);

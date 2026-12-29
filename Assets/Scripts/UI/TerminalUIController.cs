@@ -54,7 +54,8 @@ namespace Phosphor94
         [SerializeField] private Button _endedTitleButton;
 
         private Coroutine _bannerCoroutine;
-        private Coroutine _flashCoroutine;
+        private Coroutine _overlayCoroutine;
+        private int _overlayToken;
 
         private void Awake()
         {
@@ -75,10 +76,21 @@ namespace Phosphor94
                 _playAgainButtonLabel = _playAgainButton.GetComponentInChildren<Text>(true);
             }
 
+            DisableAutoNavigationRecursive();
             WireListeners();
             SyncSliders();
             if (_bannerRoot != null) _bannerRoot.SetActive(false);
             if (_fadeOverlay != null) _fadeOverlay.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0f);
+        }
+
+        private void DisableAutoNavigationRecursive()
+        {
+            var navNone = new Navigation { mode = Navigation.Mode.None };
+            foreach (var sel in GetComponentsInChildren<Selectable>(true))
+            {
+                if (sel != null)
+                    sel.navigation = navNone;
+            }
         }
 
         private void WireListeners()
@@ -88,11 +100,23 @@ namespace Phosphor94
             if (_hudSettingsButton != null)
                 _hudSettingsButton.onClick.AddListener(() => GameManager.Instance?.PauseGame());
             if (_resumeButton != null)
-                _resumeButton.onClick.AddListener(() => GameManager.Instance?.ResumeGame());
+                _resumeButton.onClick.AddListener(() =>
+                {
+                    GameManager.Instance?.ResumeGame();
+                    ClearSelection();
+                });
             if (_restartSectorButton != null)
-                _restartSectorButton.onClick.AddListener(() => GameManager.Instance?.RestartCurrentSector());
+                _restartSectorButton.onClick.AddListener(() =>
+                {
+                    GameManager.Instance?.RestartCurrentSector();
+                    ClearSelection();
+                });
             if (_pauseTitleButton != null)
-                _pauseTitleButton.onClick.AddListener(() => GameManager.Instance?.ReturnToMainMenu());
+                _pauseTitleButton.onClick.AddListener(() =>
+                {
+                    GameManager.Instance?.ReturnToMainMenu();
+                    ClearSelection();
+                });
             if (_playAgainButton != null)
                 _playAgainButton.onClick.AddListener(() => GameManager.Instance?.RetryRun());
             if (_endedTitleButton != null)
@@ -123,6 +147,7 @@ namespace Phosphor94
                     GameSettings.CrtEffectEnabled = !GameSettings.CrtEffectEnabled;
                     RetroAudioManager.Instance?.PlayUiClick();
                     SyncSliders();
+                    ClearSelection();
                 });
             }
 
@@ -133,6 +158,7 @@ namespace Phosphor94
                     GameSettings.ScreenShakeEnabled = !GameSettings.ScreenShakeEnabled;
                     RetroAudioManager.Instance?.PlayUiClick();
                     SyncSliders();
+                    ClearSelection();
                 });
             }
         }
@@ -178,12 +204,12 @@ namespace Phosphor94
 
         public void ShowTitle()
         {
+            StopBanner();
             SetActive(_titlePanel, true);
             SetActive(_hudPanel, false);
             SetActive(_pausePanel, false);
             SetActive(_endedPanel, false);
-            SetActive(_bannerRoot, false);
-            SelectButton(_titleStartButton);
+            ClearSelection();
         }
 
         public void ShowHud()
@@ -195,17 +221,31 @@ namespace Phosphor94
             ClearSelection();
         }
 
+        public void HideAllForEditor()
+        {
+            StopBanner();
+            StopOverlayCoroutine();
+            if (_fadeOverlay != null)
+                _fadeOverlay.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0f);
+            SetActive(_titlePanel, false);
+            SetActive(_hudPanel, false);
+            SetActive(_pausePanel, false);
+            SetActive(_endedPanel, false);
+            ClearSelection();
+        }
+
         public void ShowPause()
         {
             SyncSliders();
             SetActive(_pausePanel, true);
-            SelectButton(_resumeButton);
+            ClearSelection();
         }
 
         public void HidePause()
         {
             SetActive(_pausePanel, false);
             ClearSelection();
+            PlayerPrefs.Save();
         }
 
         public void ShowEnded(
@@ -220,11 +260,11 @@ namespace Phosphor94
             int runStartSector = 0,
             int totalSectors = 8)
         {
+            StopBanner();
             SetActive(_titlePanel, false);
             SetActive(_hudPanel, false);
             SetActive(_pausePanel, false);
             SetActive(_endedPanel, true);
-            SetActive(_bannerRoot, false);
 
             if (_endedHeaderText != null)
             {
@@ -301,7 +341,7 @@ namespace Phosphor94
                     : $"[SPC] RETRY S{(runStartSector + 1):00}";
             }
 
-            SelectButton(_playAgainButton);
+            ClearSelection();
         }
 
         public void UpdateHud(int sectorNum, int sectorTotal, int starsCollected, int starsTotal, float runTime, int crashes, bool canDash)
@@ -365,12 +405,39 @@ namespace Phosphor94
             _bannerCoroutine = null;
         }
 
+        private void StopBanner()
+        {
+            if (_bannerCoroutine != null)
+            {
+                StopCoroutine(_bannerCoroutine);
+                _bannerCoroutine = null;
+            }
+            if (_bannerRoot != null)
+            {
+                _bannerRoot.SetActive(false);
+                _bannerRoot.transform.localScale = Vector3.one;
+            }
+        }
+
+        private void StopOverlayCoroutine()
+        {
+            _overlayToken++;
+            if (_overlayCoroutine != null)
+            {
+                StopCoroutine(_overlayCoroutine);
+                _overlayCoroutine = null;
+            }
+        }
+
         public IEnumerator FadeRoutine(float fromAlpha, float toAlpha, float duration)
         {
+            StopOverlayCoroutine();
+            int token = ++_overlayToken;
             if (_fadeOverlay == null) yield break;
             Color c = RetroPalette.ScreenBg;
             yield return Ease.Tween(duration, t =>
             {
+                if (token != _overlayToken) return;
                 float a = Mathf.Lerp(fromAlpha, toAlpha, t);
                 _fadeOverlay.color = RetroPalette.WithAlpha(c, a);
             }, Ease.InOutQuad, true);
@@ -379,31 +446,28 @@ namespace Phosphor94
         public void FlashColor(Color color, float duration)
         {
             if (_fadeOverlay == null) return;
-            if (_flashCoroutine != null) StopCoroutine(_flashCoroutine);
-            _flashCoroutine = StartCoroutine(FlashRoutine(color, duration));
+            StopOverlayCoroutine();
+            _overlayToken++;
+            _overlayCoroutine = StartCoroutine(FlashRoutine(color, duration));
         }
 
         private IEnumerator FlashRoutine(Color color, float duration)
         {
+            int token = _overlayToken;
             float baseAlpha = color.a;
             yield return Ease.Tween(duration, t =>
             {
+                if (token != _overlayToken) return;
                 _fadeOverlay.color = RetroPalette.WithAlpha(color, Mathf.Lerp(baseAlpha, 0f, t));
             }, Ease.OutCubic, true);
-            _flashCoroutine = null;
+            if (token == _overlayToken)
+                _overlayCoroutine = null;
         }
 
         private static void SetActive(GameObject go, bool active)
         {
             if (go != null && go.activeSelf != active)
                 go.SetActive(active);
-        }
-
-        private static void SelectButton(Button btn)
-        {
-            if (btn == null || EventSystem.current == null) return;
-            EventSystem.current.SetSelectedGameObject(null);
-            EventSystem.current.SetSelectedGameObject(btn.gameObject);
         }
 
         private static void ClearSelection()

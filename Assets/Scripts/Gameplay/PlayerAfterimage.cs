@@ -34,9 +34,15 @@ namespace Phosphor94
             gameObject.SetActive(true);
         }
 
+        public void HideImmediate()
+        {
+            _active = false;
+            gameObject.SetActive(false);
+        }
+
         private void Update()
         {
-            if (!_active) return;
+            if (!_active || Time.deltaTime <= 0f) return;
 
             _life += Time.deltaTime;
             float t = Mathf.Clamp01(_life / _duration);

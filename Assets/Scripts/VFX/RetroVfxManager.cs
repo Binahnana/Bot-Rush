@@ -19,10 +19,19 @@ namespace Phosphor94
         [SerializeField] private Sprite _sparkSprite;
         [SerializeField] private Material _particleMaterial;
 
+        private const float LightGravity = 0.2f;
+        private const float HeavyGravity = 1.15f;
+
+        private Material _fallbackParticleMat;
+
         private ParticleSystem _pixelPs;
         private ParticleSystem _zeroPs;
         private ParticleSystem _onePs;
         private ParticleSystem _sparkPs;
+        private ParticleSystem _pixelHeavyPs;
+        private ParticleSystem _zeroHeavyPs;
+        private ParticleSystem _oneHeavyPs;
+        private ParticleSystem _sparkHeavyPs;
         private ParticleSystem _ambientPs;
 
         private void Awake()
@@ -34,21 +43,71 @@ namespace Phosphor94
             }
             Instance = this;
 
-            _pixelPs = CreatePooledEmitter("VFX_Pixel", _pixelSprite, 128, 30);
-            _zeroPs = CreatePooledEmitter("VFX_Zero", _zeroSprite != null ? _zeroSprite : _pixelSprite, 64, 31);
-            _onePs = CreatePooledEmitter("VFX_One", _oneSprite != null ? _oneSprite : _pixelSprite, 64, 31);
-            _sparkPs = CreatePooledEmitter("VFX_Spark", _sparkSprite != null ? _sparkSprite : _pixelSprite, 96, 32);
+            Sprite zeroSp = _zeroSprite != null ? _zeroSprite : _pixelSprite;
+            Sprite oneSp = _oneSprite != null ? _oneSprite : _pixelSprite;
+            Sprite sparkSp = _sparkSprite != null ? _sparkSprite : _pixelSprite;
+
+            _pixelPs = CreatePooledEmitter("VFX_Pixel", _pixelSprite, 128, 30, LightGravity);
+            _zeroPs = CreatePooledEmitter("VFX_Zero", zeroSp, 64, 31, LightGravity);
+            _onePs = CreatePooledEmitter("VFX_One", oneSp, 64, 31, LightGravity);
+            _sparkPs = CreatePooledEmitter("VFX_Spark", sparkSp, 96, 32, LightGravity);
+
+            _pixelHeavyPs = CreatePooledEmitter("VFX_Pixel_Heavy", _pixelSprite, 128, 30, HeavyGravity);
+            _zeroHeavyPs = CreatePooledEmitter("VFX_Zero_Heavy", zeroSp, 64, 31, HeavyGravity);
+            _oneHeavyPs = CreatePooledEmitter("VFX_One_Heavy", oneSp, 64, 31, HeavyGravity);
+            _sparkHeavyPs = CreatePooledEmitter("VFX_Spark_Heavy", sparkSp, 96, 32, HeavyGravity);
 
             BuildAmbientMotes();
         }
 
+        private void OnDisable()
+        {
+            ClearAll();
+        }
+
         private void OnDestroy()
         {
+            if (_fallbackParticleMat != null)
+            {
+                Destroy(_fallbackParticleMat);
+                _fallbackParticleMat = null;
+            }
             if (Instance == this)
                 Instance = null;
         }
 
-        private ParticleSystem CreatePooledEmitter(string name, Sprite sprite, int maxParticles, int sortingOrder)
+        public void ClearAll()
+        {
+            StopAndClear(_pixelPs);
+            StopAndClear(_zeroPs);
+            StopAndClear(_onePs);
+            StopAndClear(_sparkPs);
+            StopAndClear(_pixelHeavyPs);
+            StopAndClear(_zeroHeavyPs);
+            StopAndClear(_oneHeavyPs);
+            StopAndClear(_sparkHeavyPs);
+        }
+
+        private static void StopAndClear(ParticleSystem ps)
+        {
+            if (ps != null)
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
+        private Material GetSharedParticleMaterial()
+        {
+            if (_particleMaterial != null)
+                return _particleMaterial;
+            if (_fallbackParticleMat == null)
+            {
+                Shader shader = Shader.Find("Sprites/Default");
+                if (shader != null)
+                    _fallbackParticleMat = new Material(shader) { name = "VFX_FallbackSharedMat" };
+            }
+            return _fallbackParticleMat;
+        }
+
+        private ParticleSystem CreatePooledEmitter(string name, Sprite sprite, int maxParticles, int sortingOrder, float gravityModifier)
         {
             GameObject go = new GameObject(name);
             go.transform.SetParent(transform, false);
@@ -62,6 +121,7 @@ namespace Phosphor94
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.maxParticles = maxParticles;
             main.scalingMode = ParticleSystemScalingMode.Shape;
+            main.gravityModifier = gravityModifier;
 
             var emission = ps.emission;
             emission.enabled = false;
@@ -81,7 +141,7 @@ namespace Phosphor94
             var renderer = ps.GetComponent<ParticleSystemRenderer>();
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
             renderer.sortingOrder = sortingOrder;
-            renderer.material = _particleMaterial != null ? _particleMaterial : new Material(Shader.Find("Sprites/Default"));
+            renderer.sharedMaterial = GetSharedParticleMaterial();
 
             if (sprite != null)
             {
@@ -111,7 +171,7 @@ namespace Phosphor94
             main.startSize = new ParticleSystem.MinMaxCurve(0.16f, 0.28f);
             main.startColor = RetroPalette.WithAlpha(RetroPalette.BgCodeMid, 0.45f);
             main.maxParticles = 24;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
             main.gravityModifier = -0.02f;
 
             var emission = _ambientPs.emission;
@@ -134,7 +194,7 @@ namespace Phosphor94
 
             var renderer = _ambientPs.GetComponent<ParticleSystemRenderer>();
             renderer.sortingOrder = -5;
-            renderer.material = _particleMaterial != null ? _particleMaterial : new Material(Shader.Find("Sprites/Default"));
+            renderer.sharedMaterial = GetSharedParticleMaterial();
 
             if (_pixelSprite != null)
             {
@@ -245,6 +305,57 @@ namespace Phosphor94
             EmitBurst(_onePs, pos, 5, RetroPalette.PhosphorBright, 0.26f, 0.38f, 1.8f, 4.2f, 0.30f, 0.52f, 40f, 140f, -0.25f);
         }
 
+        public void PlayBossChaseSpark(Vector3 pos)
+        {
+            EmitBurst(_sparkPs, pos, 4, RetroPalette.AmberAccent, 0.16f, 0.28f, 2.2f, 5.4f, 0.16f, 0.30f, 120f, 240f, 0.35f);
+            EmitBurst(_pixelPs, pos, 3, RetroPalette.CrimsonHazard, 0.16f, 0.26f, 1.8f, 4.2f, 0.18f, 0.34f, 140f, 220f, 0.55f);
+        }
+
+        public void PlayBossPowerDownBurst(Vector3 pos)
+        {
+            EmitBurst(_sparkPs, pos, 16, RetroPalette.AmberBright, 0.22f, 0.40f, 3.0f, 8.8f, 0.28f, 0.58f, 0f, 360f, 0.65f);
+            EmitBurst(_pixelPs, pos, 10, RetroPalette.CrimsonHazard, 0.20f, 0.36f, 2.4f, 7.2f, 0.30f, 0.62f, 0f, 360f, 0.9f);
+            EmitBurst(_zeroPs, pos, 8, RetroPalette.AmberAccent, 0.28f, 0.44f, 2.0f, 6.2f, 0.35f, 0.68f, 0f, 360f, 0.45f);
+            EmitBurst(_onePs, pos, 8, RetroPalette.CrimsonHazard, 0.28f, 0.44f, 2.0f, 6.2f, 0.35f, 0.68f, 0f, 360f, 0.45f);
+        }
+
+        public void PlayBossCollapseImpact(Vector3 pos)
+        {
+            EmitBurst(_pixelPs, pos, 16, RetroPalette.PhosphorDark, 0.20f, 0.36f, 2.2f, 7.4f, 0.32f, 0.65f, 12f, 168f, 1.3f);
+            EmitBurst(_pixelPs, pos, 10, RetroPalette.AmberAccent, 0.18f, 0.32f, 2.6f, 6.8f, 0.28f, 0.52f, 15f, 165f, 1.0f);
+            EmitBurst(_sparkPs, pos, 14, RetroPalette.AmberBright, 0.18f, 0.34f, 3.2f, 8.4f, 0.22f, 0.45f, 10f, 170f, 0.8f);
+        }
+
+        public void PlayMapCrushBurst(Vector3 pos, Color debrisColor)
+        {
+            EmitBurst(_pixelPs, pos, 9, debrisColor, 0.20f, 0.38f, 2.4f, 6.8f, 0.32f, 0.64f, 15f, 165f, 1.45f);
+            EmitBurst(_sparkPs, pos, 4, RetroPalette.AmberAccent, 0.16f, 0.28f, 2.8f, 6.4f, 0.20f, 0.38f, 10f, 170f, 0.9f);
+            EmitBurst(_zeroPs, pos, 2, debrisColor, 0.26f, 0.38f, 1.8f, 4.4f, 0.28f, 0.52f, 25f, 155f, 1.1f);
+            EmitBurst(_onePs, pos, 2, RetroPalette.AmberAccent, 0.26f, 0.38f, 1.8f, 4.4f, 0.28f, 0.52f, 25f, 155f, 1.1f);
+        }
+
+        public void PlayBossLaserMuzzle(Vector3 pos)
+        {
+            EmitBurst(_sparkPs, pos, 12, RetroPalette.AmberBright, 0.20f, 0.38f, 2.6f, 7.2f, 0.16f, 0.34f, -75f, 75f, 0f);
+            EmitBurst(_pixelPs, pos, 8, RetroPalette.CrimsonHazard, 0.18f, 0.32f, 2.0f, 5.6f, 0.18f, 0.34f, -90f, 90f, 0.15f);
+        }
+
+        public void PlayBossLaserBeamSparks(Vector3 pos)
+        {
+            EmitBurst(_sparkPs, pos, 3, RetroPalette.AmberBright, 0.14f, 0.26f, 2.2f, 5.8f, 0.12f, 0.26f, 0f, 360f, 0.25f);
+            EmitBurst(_pixelPs, pos, 2, RetroPalette.CrimsonHazard, 0.12f, 0.24f, 1.6f, 4.2f, 0.14f, 0.28f, 0f, 360f, 0.45f);
+        }
+
+        private ParticleSystem SelectEmitterByGravity(ParticleSystem basePs, float gravityScale)
+        {
+            if (gravityScale <= 0.45f) return basePs;
+            if (basePs == _pixelPs) return _pixelHeavyPs;
+            if (basePs == _zeroPs) return _zeroHeavyPs;
+            if (basePs == _onePs) return _oneHeavyPs;
+            if (basePs == _sparkPs) return _sparkHeavyPs;
+            return basePs;
+        }
+
         private void EmitBurst(
             ParticleSystem ps,
             Vector3 origin,
@@ -260,16 +371,17 @@ namespace Phosphor94
             float angleMaxDeg,
             float gravityScale)
         {
-            if (ps == null || count <= 0) return;
+            ParticleSystem targetPs = SelectEmitterByGravity(ps, gravityScale);
+            if (targetPs == null || count <= 0) return;
 
-            var main = ps.main;
-            main.gravityModifier = gravityScale;
+            float upwardBoost = gravityScale < 0f ? -gravityScale * 3.2f : 0f;
 
             for (int i = 0; i < count; i++)
             {
                 float angle = Random.Range(angleMinDeg, angleMaxDeg) * Mathf.Deg2Rad;
                 float speed = Random.Range(speedMin, speedMax);
                 Vector3 vel = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * speed;
+                if (upwardBoost > 0f) vel.y += upwardBoost;
 
                 var ep = new ParticleSystem.EmitParams
                 {
@@ -280,7 +392,7 @@ namespace Phosphor94
                     startColor = color,
                     applyShapeToPosition = false
                 };
-                ps.Emit(ep, 1);
+                targetPs.Emit(ep, 1);
             }
         }
     }

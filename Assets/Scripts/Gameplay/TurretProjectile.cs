@@ -12,8 +12,9 @@ namespace Phosphor94
 
         private SpriteRenderer _sr;
         private BoxCollider2D _col;
+        private Rigidbody2D _rb;
         private ContactFilter2D _groundFilter;
-        private readonly Collider2D[] _hitBuffer = new Collider2D[4];
+        private readonly RaycastHit2D[] _castBuffer = new RaycastHit2D[8];
         private float _pulseTimer;
 
         private void Awake()
@@ -24,6 +25,16 @@ namespace Phosphor94
                 _col = gameObject.AddComponent<BoxCollider2D>();
             _col.isTrigger = true;
             _col.size = new Vector2(0.42f, 0.42f);
+
+            _rb = GetComponent<Rigidbody2D>();
+            if (_rb == null)
+                _rb = gameObject.AddComponent<Rigidbody2D>();
+            _rb.bodyType = RigidbodyType2D.Kinematic;
+            _rb.gravityScale = 0f;
+            _rb.freezeRotation = true;
+            _rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+            _rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            _rb.useFullKinematicContacts = true;
 
             _groundFilter = new ContactFilter2D
             {
@@ -45,7 +56,13 @@ namespace Phosphor94
 
         public void Launch(Vector3 origin, Vector2 direction, float speed, float maxLife, LayerMask groundMask, Collider2D ownerCollider = null)
         {
+            if (_rb == null) _rb = GetComponent<Rigidbody2D>();
             transform.position = origin;
+            if (_rb != null)
+            {
+                _rb.position = new Vector2(origin.x, origin.y);
+                _rb.linearVelocity = Vector2.zero;
+            }
             _direction = direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector2.right;
             _speed = speed;
             _lifeRemaining = maxLife;
@@ -73,11 +90,11 @@ namespace Phosphor94
                 gameObject.SetActive(false);
         }
 
-        private void Update()
+        private void FixedUpdate()
         {
             if (!_active) return;
 
-            float dt = Time.deltaTime;
+            float dt = Time.fixedDeltaTime;
             _lifeRemaining -= dt;
             if (_lifeRemaining <= 0f)
             {
@@ -85,35 +102,54 @@ namespace Phosphor94
                 return;
             }
 
-            Vector3 nextPos = transform.position + (Vector3)(_direction * (_speed * dt));
-            transform.position = nextPos;
+            Vector2 prevPos = _rb != null ? _rb.position : (Vector2)transform.position;
+            float stepDist = _speed * dt;
 
-            // Check solid ground / closed SecurityDoor collision (triggers & own turret ignored, zero GC)
-            int hitCount = Physics2D.OverlapBox(
-                new Vector2(nextPos.x, nextPos.y),
+            // Sweep-cast solid ground / closed SecurityDoor (triggers, own turret, and one-way platforms ignored, zero GC)
+            int hitCount = Physics2D.BoxCast(
+                prevPos,
                 new Vector2(0.32f, 0.32f),
                 0f,
+                _direction,
                 _groundFilter,
-                _hitBuffer);
+                _castBuffer,
+                stepDist + 0.02f);
 
             bool hitSolid = false;
+            float closestDist = float.MaxValue;
+            Vector2 hitPoint = Vector2.zero;
             for (int i = 0; i < hitCount; i++)
             {
-                if (_hitBuffer[i] != null && _hitBuffer[i] != _ownerCollider)
+                RaycastHit2D hit = _castBuffer[i];
+                if (hit.collider == null || hit.collider == _ownerCollider || hit.collider.usedByEffector)
+                    continue;
+                if (hit.distance < closestDist)
                 {
+                    closestDist = hit.distance;
+                    hitPoint = hit.point;
                     hitSolid = true;
-                    break;
                 }
             }
 
             if (hitSolid)
             {
-                RetroVfxManager.Instance?.PlayProjectileHit(nextPos);
+                RetroVfxManager.Instance?.PlayProjectileHit(hitPoint);
                 Deactivate();
                 return;
             }
 
-            _pulseTimer += dt;
+            Vector2 nextPos = prevPos + _direction * stepDist;
+            if (_rb != null)
+                _rb.MovePosition(nextPos);
+            else
+                transform.position = new Vector3(nextPos.x, nextPos.y, transform.position.z);
+        }
+
+        private void Update()
+        {
+            if (!_active || Time.deltaTime <= 0f) return;
+
+            _pulseTimer += Time.deltaTime;
             float s = 1f + Mathf.Sin(_pulseTimer * 28f) * 0.10f;
             transform.localScale = new Vector3(s, s, 1f);
             if (_sr != null)

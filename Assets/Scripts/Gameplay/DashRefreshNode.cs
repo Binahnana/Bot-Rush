@@ -33,9 +33,19 @@ namespace Phosphor94
 
         private void OnTriggerEnter2D(Collider2D other)
         {
+            TryCollect(other);
+        }
+
+        private void OnTriggerStay2D(Collider2D other)
+        {
+            TryCollect(other);
+        }
+
+        private void TryCollect(Collider2D other)
+        {
             if (_collected) return;
             var player = other.GetComponent<RetroPlayerController>();
-            if (player == null) return;
+            if (player == null || !player.IsControlEnabled || player.CanDash) return;
 
             _collected = true;
             _respawnTimer = _respawnDelay;
@@ -50,6 +60,7 @@ namespace Phosphor94
 
         private void Update()
         {
+            if (Time.deltaTime <= 0f) return;
             if (_collected)
             {
                 _respawnTimer -= Time.deltaTime;

@@ -12,6 +12,7 @@ namespace Phosphor94
         [SerializeField] private Image _powerLed;
         [SerializeField] private Image _powerLedGlow;
         [SerializeField] private Button _degaussButton;
+        [SerializeField] private Text _keyHintNoteText;
 
         private static readonly int BootExpandId = Shader.PropertyToID("_BootExpand");
         private static readonly int GlitchId = Shader.PropertyToID("_GlitchIntensity");
@@ -96,6 +97,7 @@ namespace Phosphor94
 
         private void OnDestroy()
         {
+            GameSettings.OnSettingsChanged -= ApplyCrtSettings;
             if (_runtimeCrtMat != null)
             {
                 Destroy(_runtimeCrtMat);
@@ -106,6 +108,12 @@ namespace Phosphor94
         public void SetPowerLedState(GameState state)
         {
             _ledState = state;
+        }
+
+        public void SetKeyHintText(string note)
+        {
+            if (_keyHintNoteText != null)
+                _keyHintNoteText.text = note ?? string.Empty;
         }
 
         public void PlayBootAnimation()
@@ -183,6 +191,12 @@ namespace Phosphor94
                 case GameState.Paused:
                     SetLedColor(RetroPalette.AmberAccent, 0.85f);
                     break;
+                case GameState.Editing:
+                {
+                    float editPulse = 0.78f + 0.22f * Mathf.Sin(Time.unscaledTime * 1.8f);
+                    SetLedColor(RetroPalette.AmberAccent, editPulse);
+                    break;
+                }
                 case GameState.Ended:
                 {
                     float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 5.0f);
@@ -213,6 +227,18 @@ namespace Phosphor94
         private void OnDisable()
         {
             GameSettings.OnSettingsChanged -= ApplyCrtSettings;
+            if (_bootCoroutine != null)
+            {
+                StopCoroutine(_bootCoroutine);
+                _bootCoroutine = null;
+            }
+            if (_degaussCoroutine != null)
+            {
+                StopCoroutine(_degaussCoroutine);
+                _degaussCoroutine = null;
+            }
+            _glitchTimer = 0f;
+            _crashLedTimer = 0f;
             if (_runtimeCrtMat != null)
             {
                 _runtimeCrtMat.SetFloat(BootExpandId, 1f);

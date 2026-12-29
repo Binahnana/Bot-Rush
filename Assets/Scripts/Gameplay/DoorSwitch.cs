@@ -39,7 +39,7 @@ namespace Phosphor94
 
         private void Update()
         {
-            if (IsActivated) return;
+            if (IsActivated || Time.deltaTime <= 0f) return;
 
             float bob = Mathf.Sin(Time.time * 3.4f + _bobSeed) * 0.10f;
             transform.localPosition = _originLocalPos + new Vector3(0f, bob, 0f);
@@ -53,8 +53,19 @@ namespace Phosphor94
 
         private void OnTriggerEnter2D(Collider2D other)
         {
+            TryActivate(other);
+        }
+
+        private void OnTriggerStay2D(Collider2D other)
+        {
+            TryActivate(other);
+        }
+
+        private void TryActivate(Collider2D other)
+        {
             if (IsActivated) return;
-            if (other.GetComponent<RetroPlayerController>() == null) return;
+            var player = other.GetComponent<RetroPlayerController>();
+            if (player == null || !player.IsControlEnabled) return;
 
             IsActivated = true;
             transform.localPosition = _originLocalPos;

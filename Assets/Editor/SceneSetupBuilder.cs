@@ -28,6 +28,7 @@ namespace Phosphor94.Editor
             public MonitorBezelController BezelCtrl;
             public RectTransform CrtScreenRect;
             public GameObject InScreenCanvasGo;
+            public CrtGraphicRaycaster CrtRaycaster;
             public Font DosFont;
             public Sprite WhiteSq;
             public Material TiledMat;
@@ -238,6 +239,7 @@ namespace Phosphor94.Editor
             SetRef(bezelCtrl, "_powerLed", ledImg);
             SetRef(bezelCtrl, "_powerLedGlow", ledGlowImg);
             SetRef(bezelCtrl, "_degaussButton", degaussBtn);
+            SetRef(bezelCtrl, "_keyHintNoteText", noteText);
 
             // 5. OPTIONAL PARALLAX BACKGROUND
             if (includeParallax)
@@ -277,6 +279,7 @@ namespace Phosphor94.Editor
                 BezelCtrl = bezelCtrl,
                 CrtScreenRect = screenRt,
                 InScreenCanvasGo = uiCanvasGo,
+                CrtRaycaster = crtRaycaster,
                 DosFont = dosFont,
                 WhiteSq = whiteSq,
                 TiledMat = tiledMat
@@ -350,10 +353,11 @@ namespace Phosphor94.Editor
             subtitle.rectTransform.anchoredPosition = new Vector2(0f, 56f);
             subtitle.rectTransform.sizeDelta = new Vector2(520f, 26f);
 
-            // 3 Core Buttons
-            Button startBtn = CreateBorderedMenuButton("StartButton", mainMenuPanel.transform, dosFont, whiteSq, "START GAME", new Vector2(0f, -14f), 300f, 40f, RetroPalette.PhosphorMain, RetroPalette.PhosphorBright);
-            Button settingsBtn = CreateBorderedMenuButton("SettingsButton", mainMenuPanel.transform, dosFont, whiteSq, "SETTINGS", new Vector2(0f, -66f), 300f, 40f, RetroPalette.PhosphorDark, RetroPalette.PhosphorBright);
-            Button quitBtn = CreateBorderedMenuButton("QuitButton", mainMenuPanel.transform, dosFont, whiteSq, "QUIT GAME", new Vector2(0f, -118f), 300f, 40f, RetroPalette.PhosphorDark, RetroPalette.AmberAccent);
+            // 4 Core Buttons
+            Button startBtn = CreateBorderedMenuButton("StartButton", mainMenuPanel.transform, dosFont, whiteSq, "START GAME", new Vector2(0f, 2f), 300f, 36f, RetroPalette.PhosphorMain, RetroPalette.PhosphorBright);
+            Button editorBtn = CreateBorderedMenuButton("EditorButton", mainMenuPanel.transform, dosFont, whiteSq, "MAP EDITOR", new Vector2(0f, -40f), 300f, 36f, RetroPalette.AmberAccent, RetroPalette.AmberBright);
+            Button settingsBtn = CreateBorderedMenuButton("SettingsButton", mainMenuPanel.transform, dosFont, whiteSq, "SETTINGS", new Vector2(0f, -82f), 300f, 36f, RetroPalette.PhosphorDark, RetroPalette.PhosphorBright);
+            Button quitBtn = CreateBorderedMenuButton("QuitButton", mainMenuPanel.transform, dosFont, whiteSq, "QUIT GAME", new Vector2(0f, -124f), 300f, 36f, RetroPalette.PhosphorDark, RetroPalette.AmberAccent);
 
             // Bottom progress footer
             Text progressFooter = CreateText("ProgressFooterText", mainMenuPanel.transform, dosFont, "CLR:0/8  *0/24  BEST:--:--.--", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
@@ -400,26 +404,31 @@ namespace Phosphor94.Editor
             settingsMask.sprite = whiteSq;
             settingsMask.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0.78f);
 
-            GameObject settingsBox = CreateBorderedBox("SettingsWindow", settingsPanel.transform, whiteSq, 540f, 344f);
+            GameObject settingsBox = CreateBorderedBox("SettingsWindow", settingsPanel.transform, whiteSq, 580f, 344f);
 
             Text settingsHeader = CreateText("SettingsHeader", settingsBox.transform, dosFont, "== SYSTEM SETTINGS ==", 16, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             settingsHeader.rectTransform.anchorMin = settingsHeader.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             settingsHeader.rectTransform.anchoredPosition = new Vector2(0f, 132f);
             settingsHeader.rectTransform.sizeDelta = new Vector2(460f, 28f);
 
-            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", settingsBox.transform, dosFont, whiteSq, "MUSIC", new Vector2(0f, 84f), 440f, out Text musicValText);
-            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", settingsBox.transform, dosFont, whiteSq, "SFX", new Vector2(0f, 42f), 440f, out Text sfxValText);
+            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", settingsBox.transform, dosFont, whiteSq, "MUSIC", new Vector2(0f, 84f), 460f, out Text musicValText);
+            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", settingsBox.transform, dosFont, whiteSq, "SFX", new Vector2(0f, 42f), 460f, out Text sfxValText);
 
-            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", settingsBox.transform, dosFont, whiteSq, "CRT FX: ON", new Vector2(-115f, -10f), 210f, 36f, out Text crtToggleLbl);
-            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", settingsBox.transform, dosFont, whiteSq, "SHAKE: ON", new Vector2(115f, -10f), 210f, 36f, out Text shakeToggleLbl);
+            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", settingsBox.transform, dosFont, whiteSq, "CRT FX: ON", new Vector2(-132f, -10f), 244f, 36f, out Text crtToggleLbl);
+            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", settingsBox.transform, dosFont, whiteSq, "SHAKE: ON", new Vector2(132f, -10f), 244f, 36f, out Text shakeToggleLbl);
 
-            Button unlockAllBtn = CreateMenuButton("UnlockAllButton", settingsBox.transform, dosFont, whiteSq, "UNLOCK ALL", new Vector2(-115f, -66f), 210f, 36f, out Text unlockAllLbl);
+            Button unlockAllBtn = CreateMenuButton("UnlockAllButton", settingsBox.transform, dosFont, whiteSq, "UNLOCK ALL", new Vector2(-132f, -66f), 244f, 36f, out Text unlockAllLbl);
             unlockAllLbl.color = RetroPalette.PhosphorMain;
-            Button resetBtn = CreateMenuButton("ResetProgressButton", settingsBox.transform, dosFont, whiteSq, "RESET PROGRESS", new Vector2(115f, -66f), 210f, 36f, out Text resetLbl);
+            Button resetBtn = CreateMenuButton("ResetProgressButton", settingsBox.transform, dosFont, whiteSq, "RESET PROGRESS", new Vector2(132f, -66f), 244f, 36f, out Text resetLbl);
             resetLbl.color = RetroPalette.AmberAccent;
 
             Button settingsBackBtn = CreateMenuButton("SettingsBackButton", settingsBox.transform, dosFont, whiteSq, "BACK", new Vector2(0f, -124f), 200f, 36f);
             settingsPanel.SetActive(false);
+
+            // --- LEVEL EDITOR PANEL (built procedurally by LevelEditorController) ---
+            GameObject levelEditorPanel = CreateUiObject("LevelEditorPanel", root);
+            StretchFull(levelEditorPanel.GetComponent<RectTransform>());
+            levelEditorPanel.SetActive(false);
 
             // --- FADE OVERLAY ---
             GameObject fadeGo = CreateUiObject("FadeOverlay", root);
@@ -440,6 +449,7 @@ namespace Phosphor94.Editor
             SetRef(mm, "_mascotIdle0", mascotIdle0);
             SetRef(mm, "_mascotIdle1", mascotIdle1);
             SetRef(mm, "_startButton", startBtn);
+            SetRef(mm, "_editorButton", editorBtn);
             SetRef(mm, "_settingsButton", settingsBtn);
             SetRef(mm, "_quitButton", quitBtn);
             SetRef(mm, "_progressFooterText", progressFooter);
@@ -720,6 +730,11 @@ namespace Phosphor94.Editor
             Button endedTitleBtn = CreateMenuButton("EndedTitleButton", endedBox.transform, dosFont, whiteSq, "[ESC] MENU", new Vector2(134f, -116f), 256f, 36f);
             endedPanel.SetActive(false);
 
+            // --- LEVEL EDITOR PANEL (built procedurally by LevelEditorController) ---
+            GameObject levelEditorPanel = CreateUiObject("LevelEditorPanel", root);
+            StretchFull(levelEditorPanel.GetComponent<RectTransform>());
+            levelEditorPanel.SetActive(false);
+
             // --- FADE OVERLAY ---
             GameObject fadeGo = CreateUiObject("FadeOverlay", root);
             StretchFull(fadeGo.GetComponent<RectTransform>());
@@ -845,6 +860,23 @@ namespace Phosphor94.Editor
             SetRef(sectorBuilder, "_doorSwitchOnSprite", LoadSprite("Sprite_DoorSwitchOn"));
             SetRef(sectorBuilder, "_securityDoorSprite", LoadSprite("Sprite_SecurityDoor"));
             SetRef(sectorBuilder, "_starSprite", LoadSprite("Sprite_Star"));
+            SetRef(sectorBuilder, "_playerSpawnSprite", LoadSprite("Player_Idle0"));
+            SetRef(sectorBuilder, "_bossBody0Sprite", LoadSprite("Sprite_BossBody0"));
+            SetRef(sectorBuilder, "_bossTorso0Sprite", LoadSprite("Sprite_BossTorso0"));
+            SetRef(sectorBuilder, "_bossTorso1Sprite", LoadSprite("Sprite_BossTorso1"));
+            SetRef(sectorBuilder, "_bossTorsoPowerDownSprite", LoadSprite("Sprite_BossTorsoPowerDown"));
+            SetRef(sectorBuilder, "_bossTorsoDeadSprite", LoadSprite("Sprite_BossTorsoDead"));
+            SetRef(sectorBuilder, "_bossSkullUpperSprite", LoadSprite("Sprite_BossSkullUpper"));
+            SetRef(sectorBuilder, "_bossSkullPowerDownSprite", LoadSprite("Sprite_BossSkullPowerDown"));
+            SetRef(sectorBuilder, "_bossSkullDeadSprite", LoadSprite("Sprite_BossSkullDead"));
+            SetRef(sectorBuilder, "_bossJawSprite", LoadSprite("Sprite_BossSkullJaw"));
+            SetRef(sectorBuilder, "_bossJawDeadSprite", LoadSprite("Sprite_BossSkullJawDead"));
+            SetRef(sectorBuilder, "_bossArmUpperSprite", LoadSprite("Sprite_BossArmUpper"));
+            SetRef(sectorBuilder, "_bossArmForeSprite", LoadSprite("Sprite_BossArmFore"));
+            SetRef(sectorBuilder, "_bossHandSprite", LoadSprite("Sprite_BossHand"));
+            SetRef(sectorBuilder, "_glowCircleSprite", LoadSprite("Sprite_GlowCircle"));
+            SetRef(sectorBuilder, "_powerBreakerOffSprite", LoadSprite("Sprite_PowerBreakerOff"));
+            SetRef(sectorBuilder, "_powerBreakerOnSprite", LoadSprite("Sprite_PowerBreakerOn"));
 
             RetroVfxManager vfx = systemsGo.AddComponent<RetroVfxManager>();
             SetRef(vfx, "_pixelSprite", LoadSprite("Particle_Pixel"));
@@ -860,11 +892,23 @@ namespace Phosphor94.Editor
             SetRef(parallax, "_tiledBaseMaterial", rig.TiledMat);
 
             GameManager gm = systemsGo.AddComponent<GameManager>();
+            LevelEditorController levelEditor = systemsGo.AddComponent<LevelEditorController>();
+            SetRef(levelEditor, "_sectorBuilder", sectorBuilder);
+            SetRef(levelEditor, "_gameManager", gm);
+            SetRef(levelEditor, "_cameraRig", rig.CameraRig);
+            SetRef(levelEditor, "_bezel", rig.BezelCtrl);
+            SetRef(levelEditor, "_crtRaycaster", rig.CrtRaycaster);
+            SetRef(levelEditor, "_parallax", parallax);
+            SetRef(levelEditor, "_editorUiRoot", levelEditorPanel);
+            SetRef(levelEditor, "_dosFont", dosFont);
+            SetRef(levelEditor, "_whiteSquare", whiteSq);
+
             SetRef(gm, "_sectorBuilder", sectorBuilder);
             SetRef(gm, "_player", playerCtrl);
             SetRef(gm, "_cameraRig", rig.CameraRig);
             SetRef(gm, "_ui", uiCtrl);
             SetRef(gm, "_bezel", rig.BezelCtrl);
+            SetRef(gm, "_levelEditor", levelEditor);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, SampleScenePath);

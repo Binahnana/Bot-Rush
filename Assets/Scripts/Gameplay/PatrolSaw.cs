@@ -12,6 +12,18 @@ namespace Phosphor94
         private Vector3 _pointB;
         private float _travelDuration = 1f;
         private float _elapsed;
+        private Rigidbody2D _rb;
+
+        private void EnsureRigidbody()
+        {
+            if (_rb == null) _rb = GetComponent<Rigidbody2D>();
+            if (_rb == null) _rb = gameObject.AddComponent<Rigidbody2D>();
+            _rb.bodyType = RigidbodyType2D.Kinematic;
+            _rb.gravityScale = 0f;
+            _rb.freezeRotation = true;
+            _rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+            _rb.useFullKinematicContacts = true;
+        }
 
         public void Configure(Vector3 pointA, Vector3 pointB, float speed = 3.2f)
         {
@@ -22,6 +34,7 @@ namespace Phosphor94
             float dist = Vector3.Distance(_pointA, _pointB);
             _travelDuration = dist > 0.01f ? dist / _speed : 0.5f;
 
+            EnsureRigidbody();
             ResetImmediate();
         }
 
@@ -30,11 +43,17 @@ namespace Phosphor94
             _elapsed = 0f;
             transform.position = _pointA;
             transform.localRotation = Quaternion.identity;
+            if (_rb != null)
+            {
+                _rb.position = new Vector2(_pointA.x, _pointA.y);
+                _rb.rotation = 0f;
+                _rb.linearVelocity = Vector2.zero;
+            }
         }
 
-        private void Update()
+        private void FixedUpdate()
         {
-            float dt = Time.deltaTime;
+            float dt = Time.fixedDeltaTime;
             _elapsed += dt;
 
             float halfCycle = _travelDuration + _endPause;
@@ -61,9 +80,18 @@ namespace Phosphor94
                 }
 
                 float eased = Ease.InOutQuad(u);
-                transform.position = Vector3.Lerp(_pointA, _pointB, eased);
+                Vector3 nextPos = Vector3.Lerp(_pointA, _pointB, eased);
+                if (_rb != null)
+                    _rb.MovePosition(new Vector2(nextPos.x, nextPos.y));
+                else
+                    transform.position = nextPos;
             }
+        }
 
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
             transform.Rotate(0f, 0f, _spinSpeed * dt);
         }
 

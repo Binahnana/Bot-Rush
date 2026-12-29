@@ -23,8 +23,11 @@ namespace Phosphor94
             if (_crtRaycaster == null)
                 _crtRaycaster = GetComponentInParent<CrtGraphicRaycaster>();
 
-            if (_crtRaycaster != null && _crtRaycaster.TryMapScreenPointToCrt(eventData.position, out Vector2 crtPos))
+            if (_crtRaycaster != null)
             {
+                if (!_crtRaycaster.TryMapScreenPointToCrt(eventData.position, out Vector2 crtPos))
+                    return;
+
                 Vector2 origPos = eventData.position;
                 eventData.position = crtPos;
                 try
@@ -46,8 +49,11 @@ namespace Phosphor94
             if (_crtRaycaster == null)
                 _crtRaycaster = GetComponentInParent<CrtGraphicRaycaster>();
 
-            if (_crtRaycaster != null && _crtRaycaster.TryMapScreenPointToCrt(eventData.position, out Vector2 crtPos))
+            if (_crtRaycaster != null)
             {
+                if (!_crtRaycaster.TryMapScreenPointToCrtClamped(eventData.position, out Vector2 crtPos))
+                    return;
+
                 Vector2 origPos = eventData.position;
                 eventData.position = crtPos;
                 try

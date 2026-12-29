@@ -27,11 +27,29 @@ namespace Phosphor94
             if (_sr != null) _sr.sprite = _idleSprite;
         }
 
+        public void ResetImmediate()
+        {
+            _cooldown = 0f;
+            _animTimer = 0f;
+            transform.localScale = _baseScale;
+            if (_sr != null && _idleSprite != null) _sr.sprite = _idleSprite;
+        }
+
+        private void OnTriggerEnter2D(Collider2D other)
+        {
+            TryBounce(other);
+        }
+
         private void OnTriggerStay2D(Collider2D other)
+        {
+            TryBounce(other);
+        }
+
+        private void TryBounce(Collider2D other)
         {
             if (_cooldown > 0f) return;
             var player = other.GetComponent<RetroPlayerController>();
-            if (player == null) return;
+            if (player == null || !player.IsControlEnabled || player.Velocity.y >= _bounceVelocity * 0.85f) return;
 
             _cooldown = 0.16f;
             _animTimer = 0.24f;
@@ -45,6 +63,7 @@ namespace Phosphor94
 
         private void Update()
         {
+            if (Time.deltaTime <= 0f) return;
             if (_cooldown > 0f) _cooldown -= Time.deltaTime;
             if (_animTimer > 0f)
             {

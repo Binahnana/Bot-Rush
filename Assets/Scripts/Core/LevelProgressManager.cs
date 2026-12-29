@@ -14,15 +14,28 @@ namespace Phosphor94
         private const string BestRunTimeKey = "BotRush_BestRunTime";
         private const string LegacyBestTimeKey = "Phosphor94_BestTime";
         private const string SectorStarsKeyPrefix = "BotRush_SectorStars_";
+        private const string SectorClearedKeyPrefix = "BotRush_SectorCleared_";
 
         public const int StarsPerSector = 3;
 
         public static int PendingStartSector { get; set; } = 0;
+        public static bool LaunchInEditorMode { get; set; } = false;
+        public static int PendingEditorSector { get; set; } = 0;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            PendingStartSector = 0;
+            LaunchInEditorMode = false;
+            PendingEditorSector = 0;
+        }
 
         public static int TotalSectors => SectorBuilder.TotalSectors;
 
         public static int HighestUnlockedSector =>
-            Mathf.Clamp(PlayerPrefs.GetInt(HighestUnlockedKey, 0), 0, Mathf.Max(0, TotalSectors - 1));
+            TotalSectors <= 0
+                ? -1
+                : Mathf.Clamp(PlayerPrefs.GetInt(HighestUnlockedKey, 0), 0, TotalSectors - 1);
 
         public static int ClearedMask => PlayerPrefs.GetInt(ClearedMaskKey, 0);
 
@@ -30,18 +43,20 @@ namespace Phosphor94
         {
             get
             {
-                int mask = ClearedMask;
                 int count = 0;
                 int total = TotalSectors;
                 for (int i = 0; i < total; i++)
                 {
-                    if ((mask & (1 << i)) != 0) count++;
+                    if (IsSectorCleared(i)) count++;
                 }
                 return count;
             }
         }
 
-        public static int UnlockedCount => Mathf.Clamp(HighestUnlockedSector + 1, 1, Mathf.Max(1, TotalSectors));
+        public static int UnlockedCount =>
+            TotalSectors <= 0
+                ? 0
+                : Mathf.Clamp(HighestUnlockedSector + 1, 1, TotalSectors);
 
         public static bool IsSectorUnlocked(int index)
         {
@@ -52,7 +67,8 @@ namespace Phosphor94
         public static bool IsSectorCleared(int index)
         {
             if (index < 0 || index >= TotalSectors) return false;
-            return (ClearedMask & (1 << index)) != 0;
+            if (PlayerPrefs.GetInt(SectorClearedKeyPrefix + index, 0) != 0) return true;
+            return index < 31 && (ClearedMask & (1 << index)) != 0;
         }
 
         public static void MarkSectorCleared(int index)
@@ -60,8 +76,12 @@ namespace Phosphor94
             int total = TotalSectors;
             if (index < 0 || index >= total) return;
 
-            int newMask = ClearedMask | (1 << index);
-            PlayerPrefs.SetInt(ClearedMaskKey, newMask);
+            PlayerPrefs.SetInt(SectorClearedKeyPrefix + index, 1);
+            if (index < 31)
+            {
+                int newMask = ClearedMask | (1 << index);
+                PlayerPrefs.SetInt(ClearedMaskKey, newMask);
+            }
 
             int nextUnlock = Mathf.Min(index + 1, total - 1);
             int highest = Mathf.Max(HighestUnlockedSector, nextUnlock);
@@ -127,7 +147,9 @@ namespace Phosphor94
 
         public static void UnlockAllSectors()
         {
-            PlayerPrefs.SetInt(HighestUnlockedKey, Mathf.Max(0, TotalSectors - 1));
+            int total = TotalSectors;
+            if (total <= 0) return;
+            PlayerPrefs.SetInt(HighestUnlockedKey, total - 1);
             PlayerPrefs.Save();
         }
 
@@ -142,8 +164,11 @@ namespace Phosphor94
             for (int i = 0; i < total; i++)
             {
                 PlayerPrefs.DeleteKey(SectorStarsKeyPrefix + i);
+                PlayerPrefs.DeleteKey(SectorClearedKeyPrefix + i);
             }
             PendingStartSector = 0;
+            LaunchInEditorMode = false;
+            PendingEditorSector = 0;
             PlayerPrefs.Save();
         }
     }

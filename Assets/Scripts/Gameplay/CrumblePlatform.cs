@@ -14,6 +14,7 @@ namespace Phosphor94
         private Vector3 _originPos;
         private bool _triggered;
         private bool _broken;
+        private bool _silentCrumble;
         private float _timer;
         private float _tickTimer;
 
@@ -36,6 +37,7 @@ namespace Phosphor94
         {
             _triggered = false;
             _broken = false;
+            _silentCrumble = false;
             _timer = 0f;
             _tickTimer = 0f;
             transform.localPosition = _originPos;
@@ -50,21 +52,60 @@ namespace Phosphor94
 
         private void OnCollisionEnter2D(Collision2D collision)
         {
-            if (_triggered || _broken) return;
-            if (collision.collider.GetComponent<RetroPlayerController>() == null) return;
+            TryTriggerFromCollision(collision);
+        }
 
-            // Trigger when player stands on top surface
-            if (collision.transform.position.y > transform.position.y + 0.2f)
+        private void OnCollisionStay2D(Collision2D collision)
+        {
+            TryTriggerFromCollision(collision);
+        }
+
+        private void TryTriggerFromCollision(Collision2D collision)
+        {
+            if (_triggered || _broken || _col == null) return;
+            if (collision.collider == null) return;
+            var player = collision.collider.GetComponent<RetroPlayerController>();
+            if (player == null || !player.IsControlEnabled) return;
+            Bounds pb = collision.collider.bounds;
+            float padX = 0f;
+            float padY = 0f;
+            if (collision.collider is BoxCollider2D box && box.edgeRadius > 0f)
             {
-                _triggered = true;
-                _timer = _shakeDelay;
-                _tickTimer = 0f;
-                if (_sr != null && _warnSprite != null) _sr.sprite = _warnSprite;
+                Vector3 scale = box.transform.lossyScale;
+                padX = Mathf.Max(0f, (box.size.x * 0.5f + box.edgeRadius) * Mathf.Abs(scale.x) - pb.extents.x);
+                padY = Mathf.Max(0f, (box.size.y * 0.5f + box.edgeRadius) * Mathf.Abs(scale.y) - pb.extents.y);
             }
+            float playerMinX = pb.min.x - padX;
+            float playerMaxX = pb.max.x + padX;
+            float playerMinY = pb.min.y - padY;
+            Bounds tb = _col.bounds;
+            if (playerMaxX <= tb.min.x || playerMinX >= tb.max.x) return;
+            if (playerMinY < tb.max.y - 0.14f) return;
+
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                ContactPoint2D cp = collision.GetContact(i);
+                if (cp.point.y >= tb.max.y - 0.06f && Mathf.Abs(cp.normal.y) > 0.5f)
+                {
+                    TriggerCrumble();
+                    break;
+                }
+            }
+        }
+
+        public void TriggerCrumble(float customDelay = -1f, bool silent = false)
+        {
+            if (_triggered || _broken) return;
+            _triggered = true;
+            _silentCrumble = silent;
+            _timer = customDelay >= 0f ? customDelay : _shakeDelay;
+            _tickTimer = 0f;
+            if (_sr != null && _warnSprite != null) _sr.sprite = _warnSprite;
         }
 
         private void Update()
         {
+            if (Time.deltaTime <= 0f) return;
             if (_triggered)
             {
                 _timer -= Time.deltaTime;
@@ -72,7 +113,8 @@ namespace Phosphor94
                 if (_tickTimer <= 0f)
                 {
                     _tickTimer = 0.11f;
-                    RetroAudioManager.Instance?.PlayCrumbleTick();
+                    if (!_silentCrumble)
+                        RetroAudioManager.Instance?.PlayCrumbleTick();
                 }
 
                 float j = 0.08f;
@@ -92,7 +134,8 @@ namespace Phosphor94
                     transform.localPosition = _originPos;
                     if (_col != null) _col.enabled = false;
                     if (_sr != null) _sr.enabled = false;
-                    RetroAudioManager.Instance?.PlayCrumbleBreak();
+                    if (!_silentCrumble)
+                        RetroAudioManager.Instance?.PlayCrumbleBreak();
                     RetroVfxManager.Instance?.PlayCrumbleBreak(transform.position);
                 }
             }

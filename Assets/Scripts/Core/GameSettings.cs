@@ -14,11 +14,19 @@ namespace Phosphor94
 
         public static event Action OnSettingsChanged;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            OnSettingsChanged = null;
+        }
+
         public static bool CrtEffectEnabled
         {
             get => PlayerPrefs.GetInt(CrtFxKey, 1) != 0;
             set
             {
+                bool current = CrtEffectEnabled;
+                if (current == value) return;
                 PlayerPrefs.SetInt(CrtFxKey, value ? 1 : 0);
                 PlayerPrefs.Save();
                 OnSettingsChanged?.Invoke();
@@ -30,6 +38,8 @@ namespace Phosphor94
             get => PlayerPrefs.GetInt(ScreenShakeKey, 1) != 0;
             set
             {
+                bool current = ScreenShakeEnabled;
+                if (current == value) return;
                 PlayerPrefs.SetInt(ScreenShakeKey, value ? 1 : 0);
                 PlayerPrefs.Save();
                 OnSettingsChanged?.Invoke();
@@ -41,8 +51,8 @@ namespace Phosphor94
             get => RetroAudioManager.MusicVolume;
             set
             {
+                if (Mathf.Approximately(RetroAudioManager.MusicVolume, Mathf.Clamp01(value))) return;
                 RetroAudioManager.MusicVolume = value;
-                PlayerPrefs.Save();
                 OnSettingsChanged?.Invoke();
             }
         }
@@ -52,8 +62,8 @@ namespace Phosphor94
             get => RetroAudioManager.SfxVolume;
             set
             {
+                if (Mathf.Approximately(RetroAudioManager.SfxVolume, Mathf.Clamp01(value))) return;
                 RetroAudioManager.SfxVolume = value;
-                PlayerPrefs.Save();
                 OnSettingsChanged?.Invoke();
             }
         }

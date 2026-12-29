@@ -168,6 +168,7 @@ namespace Phosphor94
         private void Update()
         {
             float dt = Time.deltaTime;
+            if (dt <= 0f) return;
             _stateTimer -= dt;
             _animTimer += dt;
 

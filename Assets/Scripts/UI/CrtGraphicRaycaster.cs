@@ -17,8 +17,18 @@ namespace Phosphor94
 
         public bool TryMapScreenPointToCrt(Vector2 screenPoint, out Vector2 crtPoint)
         {
+            return MapScreenPointToCrt(screenPoint, false, out crtPoint);
+        }
+
+        public bool TryMapScreenPointToCrtClamped(Vector2 screenPoint, out Vector2 crtPoint)
+        {
+            return MapScreenPointToCrt(screenPoint, true, out crtPoint);
+        }
+
+        private bool MapScreenPointToCrt(Vector2 screenPoint, bool clampToScreen, out Vector2 crtPoint)
+        {
             crtPoint = Vector2.zero;
-            if (_crtScreenRect == null || eventCamera == null)
+            if (_crtScreenRect == null)
                 return false;
 
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
@@ -33,8 +43,15 @@ namespace Phosphor94
                 (localPt.x - r.xMin) / r.width,
                 (localPt.y - r.yMin) / r.height);
 
-            if (rawUv.x < 0f || rawUv.x > 1f || rawUv.y < 0f || rawUv.y > 1f)
+            if (clampToScreen)
+            {
+                rawUv.x = Mathf.Clamp01(rawUv.x);
+                rawUv.y = Mathf.Clamp01(rawUv.y);
+            }
+            else if (rawUv.x < 0f || rawUv.x > 1f || rawUv.y < 0f || rawUv.y > 1f)
+            {
                 return false;
+            }
 
             float k = _bezelController != null
                 ? _bezelController.ActiveCurvature
@@ -49,10 +66,17 @@ namespace Phosphor94
                 uv = c * 0.5f + new Vector2(0.5f, 0.5f);
             }
 
-            if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f)
+            if (clampToScreen)
+            {
+                uv.x = Mathf.Clamp01(uv.x);
+                uv.y = Mathf.Clamp01(uv.y);
+            }
+            else if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f)
+            {
                 return false;
+            }
 
-            Rect pr = eventCamera.pixelRect;
+            Rect pr = eventCamera != null ? eventCamera.pixelRect : new Rect(0f, 0f, Screen.width, Screen.height);
             crtPoint = new Vector2(pr.x + uv.x * pr.width, pr.y + uv.y * pr.height);
             return true;
         }

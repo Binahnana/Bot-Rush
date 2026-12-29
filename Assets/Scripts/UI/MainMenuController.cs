@@ -45,6 +45,7 @@ namespace Phosphor94
         [SerializeField] private Sprite _mascotIdle0;
         [SerializeField] private Sprite _mascotIdle1;
         [SerializeField] private Button _startButton;
+        [SerializeField] private Button _editorButton;
         [SerializeField] private Button _settingsButton;
         [SerializeField] private Button _quitButton;
         [SerializeField] private Text _progressFooterText;
@@ -146,8 +147,7 @@ namespace Phosphor94
         private void Start()
         {
             Time.timeScale = 1f;
-            if (EventSystem.current != null)
-                EventSystem.current.SetSelectedGameObject(null);
+            ClearEventFocus();
             RetroAudioManager.Instance?.SetPausedDuck(false);
             _bezel?.SetPowerLedState(GameState.Title);
             _bezel?.PlayBootAnimation();
@@ -167,7 +167,7 @@ namespace Phosphor94
 
         private void CacheUiVisualRefs()
         {
-            _mainButtons = new[] { _startButton, _settingsButton, _quitButton };
+            _mainButtons = new[] { _startButton, _editorButton, _settingsButton, _quitButton };
             _mainButtonBaseLabels = new string[_mainButtons.Length];
             _mainButtonBaseBorders = new Color[_mainButtons.Length];
             _mainButtonBaseTextColors = new Color[_mainButtons.Length];
@@ -269,6 +269,7 @@ namespace Phosphor94
                     if (_settingsIndex != 0)
                     {
                         _settingsIndex = 0;
+                        ClearResetConfirmIfAway(_settingsIndex);
                         ApplySettingsHighlight();
                     }
                 });
@@ -282,6 +283,7 @@ namespace Phosphor94
                     if (_settingsIndex != 1)
                     {
                         _settingsIndex = 1;
+                        ClearResetConfirmIfAway(_settingsIndex);
                         ApplySettingsHighlight();
                     }
                 });
@@ -304,6 +306,7 @@ namespace Phosphor94
                     if (_settingsIndex != idx)
                     {
                         _settingsIndex = idx;
+                        ClearResetConfirmIfAway(_settingsIndex);
                         ApplySettingsHighlight();
                     }
                 });
@@ -315,34 +318,73 @@ namespace Phosphor94
             if (_startButton != null)
                 _startButton.onClick.AddListener(() =>
                 {
-                    if (_isTransitioning) return;
+                    if (_isTransitioning)
+                    {
+                        ClearEventFocus();
+                        return;
+                    }
                     RetroAudioManager.Instance?.PlayUiClick();
                     ShowLevelSelect();
+                    ClearEventFocus();
+                });
+
+            if (_editorButton != null)
+                _editorButton.onClick.AddListener(() =>
+                {
+                    if (_isTransitioning)
+                    {
+                        ClearEventFocus();
+                        return;
+                    }
+                    StartCoroutine(LaunchEditorRoutine());
+                    ClearEventFocus();
                 });
 
             if (_settingsButton != null)
                 _settingsButton.onClick.AddListener(() =>
                 {
-                    if (_isTransitioning) return;
+                    if (_isTransitioning)
+                    {
+                        ClearEventFocus();
+                        return;
+                    }
                     RetroAudioManager.Instance?.PlayUiClick();
                     ShowSettings();
+                    ClearEventFocus();
                 });
 
             if (_quitButton != null)
-                _quitButton.onClick.AddListener(OnQuitClicked);
+                _quitButton.onClick.AddListener(() =>
+                {
+                    OnQuitClicked();
+                    ClearEventFocus();
+                });
 
             if (_prevPageButton != null)
-                _prevPageButton.onClick.AddListener(() => ChangePage(-1));
+                _prevPageButton.onClick.AddListener(() =>
+                {
+                    ChangePage(-1);
+                    ClearEventFocus();
+                });
 
             if (_nextPageButton != null)
-                _nextPageButton.onClick.AddListener(() => ChangePage(1));
+                _nextPageButton.onClick.AddListener(() =>
+                {
+                    ChangePage(1);
+                    ClearEventFocus();
+                });
 
             if (_levelBackButton != null)
                 _levelBackButton.onClick.AddListener(() =>
                 {
-                    if (_isTransitioning) return;
+                    if (_isTransitioning)
+                    {
+                        ClearEventFocus();
+                        return;
+                    }
                     RetroAudioManager.Instance?.PlayUiClick();
                     ShowMainMenu();
+                    ClearEventFocus();
                 });
 
             if (_levelRows != null)
@@ -352,7 +394,11 @@ namespace Phosphor94
                     int captured = i;
                     if (_levelRows[i] != null && _levelRows[i].RowButton != null)
                     {
-                        _levelRows[i].RowButton.onClick.AddListener(() => OnLevelRowClicked(captured));
+                        _levelRows[i].RowButton.onClick.AddListener(() =>
+                        {
+                            OnLevelRowClicked(captured);
+                            ClearEventFocus();
+                        });
                     }
                 }
             }
@@ -381,9 +427,11 @@ namespace Phosphor94
             {
                 _crtToggleButton.onClick.AddListener(() =>
                 {
+                    _resetConfirmPending = false;
                     GameSettings.CrtEffectEnabled = !GameSettings.CrtEffectEnabled;
                     RetroAudioManager.Instance?.PlayUiClick();
                     SyncSettingsUi();
+                    ClearEventFocus();
                 });
             }
 
@@ -391,24 +439,39 @@ namespace Phosphor94
             {
                 _shakeToggleButton.onClick.AddListener(() =>
                 {
+                    _resetConfirmPending = false;
                     GameSettings.ScreenShakeEnabled = !GameSettings.ScreenShakeEnabled;
                     RetroAudioManager.Instance?.PlayUiClick();
                     SyncSettingsUi();
+                    ClearEventFocus();
                 });
             }
 
             if (_unlockAllButton != null)
-                _unlockAllButton.onClick.AddListener(OnUnlockAllClicked);
+                _unlockAllButton.onClick.AddListener(() =>
+                {
+                    OnUnlockAllClicked();
+                    ClearEventFocus();
+                });
 
             if (_resetProgressButton != null)
-                _resetProgressButton.onClick.AddListener(OnResetProgressClicked);
+                _resetProgressButton.onClick.AddListener(() =>
+                {
+                    OnResetProgressClicked();
+                    ClearEventFocus();
+                });
 
             if (_settingsBackButton != null)
                 _settingsBackButton.onClick.AddListener(() =>
                 {
-                    if (_isTransitioning) return;
+                    if (_isTransitioning)
+                    {
+                        ClearEventFocus();
+                        return;
+                    }
                     RetroAudioManager.Instance?.PlayUiClick();
                     ShowMainMenu();
+                    ClearEventFocus();
                 });
         }
 
@@ -426,6 +489,15 @@ namespace Phosphor94
             bool right = kb.dKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame;
             bool submit = kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame;
             bool esc = kb.escapeKey.wasPressedThisFrame;
+
+            if (submit && EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)
+            {
+                GameObject selectedGo = EventSystem.current.currentSelectedGameObject;
+                if (selectedGo.GetComponent<Slider>() == null && selectedGo.GetComponent<Button>() != null)
+                {
+                    ClearEventFocus();
+                }
+            }
 
             if (_levelSelectPanel != null && _levelSelectPanel.activeSelf)
             {
@@ -490,6 +562,7 @@ namespace Phosphor94
                 if (up)
                 {
                     _settingsIndex = (_settingsIndex - 1 + settingsCount) % settingsCount;
+                    ClearResetConfirmIfAway(_settingsIndex);
                     RetroAudioManager.Instance?.PlayUiClick();
                     ApplySettingsHighlight();
                     return;
@@ -497,6 +570,7 @@ namespace Phosphor94
                 if (down)
                 {
                     _settingsIndex = (_settingsIndex + 1) % settingsCount;
+                    ClearResetConfirmIfAway(_settingsIndex);
                     RetroAudioManager.Instance?.PlayUiClick();
                     ApplySettingsHighlight();
                     return;
@@ -530,7 +604,8 @@ namespace Phosphor94
 
             if (_mainMenuPanel != null && _mainMenuPanel.activeSelf)
             {
-                const int mainCount = 3;
+                int mainCount = _mainButtons != null ? _mainButtons.Length : 0;
+                if (mainCount <= 0) return;
                 if (up)
                 {
                     _mainMenuIndex = (_mainMenuIndex - 1 + mainCount) % mainCount;
@@ -547,7 +622,7 @@ namespace Phosphor94
                 }
                 if (submit)
                 {
-                    Button target = _mainMenuIndex >= 0 && _mainButtons != null && _mainMenuIndex < _mainButtons.Length
+                    Button target = _mainMenuIndex >= 0 && _mainMenuIndex < mainCount
                         ? _mainButtons[_mainMenuIndex]
                         : null;
                     target?.onClick.Invoke();
@@ -571,6 +646,9 @@ namespace Phosphor94
 
         public void ShowMainMenu()
         {
+            if (_settingsPanel != null && _settingsPanel.activeSelf)
+                PlayerPrefs.Save();
+
             _resetConfirmPending = false;
             _resetCompletedNotice = false;
             _unlockCompletedNotice = false;
@@ -580,10 +658,10 @@ namespace Phosphor94
             SetActive(_levelSelectPanel, false);
             SetActive(_settingsPanel, false);
 
-            if (EventSystem.current != null)
-                EventSystem.current.SetSelectedGameObject(null);
+            ClearEventFocus();
 
-            _mainMenuIndex = Mathf.Clamp(_mainMenuIndex, 0, 2);
+            int maxMainIdx = (_mainButtons != null && _mainButtons.Length > 0) ? _mainButtons.Length - 1 : 0;
+            _mainMenuIndex = Mathf.Clamp(_mainMenuIndex, 0, maxMainIdx);
             RefreshProgressFooter();
             ApplyMainMenuHighlight();
         }
@@ -599,8 +677,7 @@ namespace Phosphor94
             SetActive(_levelSelectPanel, true);
             SetActive(_settingsPanel, false);
 
-            if (EventSystem.current != null)
-                EventSystem.current.SetSelectedGameObject(null);
+            ClearEventFocus();
 
             int totalPages = GetTotalPages();
             _currentPage = Mathf.Clamp(_currentPage, 0, totalPages - 1);
@@ -620,8 +697,7 @@ namespace Phosphor94
             SetActive(_levelSelectPanel, false);
             SetActive(_settingsPanel, true);
 
-            if (EventSystem.current != null)
-                EventSystem.current.SetSelectedGameObject(null);
+            ClearEventFocus();
 
             _settingsIndex = 0;
             SyncSettingsUi();
@@ -827,9 +903,16 @@ namespace Phosphor94
                             : (unlocked ? RetroPalette.PhosphorMain : RetroPalette.PhosphorDark);
                     }
 
+                    if (row.IconImage != null)
+                    {
+                        row.IconImage.color = selected
+                            ? RetroPalette.AmberBright
+                            : (unlocked ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent);
+                    }
+
                     if (row.TitleText != null)
                     {
-                        row.TitleText.text = selected ? CursorPrefix + baseTitle : baseTitle;
+                        row.TitleText.text = baseTitle;
                         row.TitleText.color = selected
                             ? RetroPalette.AmberBright
                             : (unlocked ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark);
@@ -949,7 +1032,30 @@ namespace Phosphor94
         {
             _isTransitioning = true;
             RetroAudioManager.Instance?.PlayBoot();
+            LevelProgressManager.LaunchInEditorMode = false;
             LevelProgressManager.PendingStartSector = sectorIndex;
+
+            if (_fadeOverlay != null)
+            {
+                Color c = RetroPalette.ScreenBg;
+                yield return Ease.Tween(0.24f, t =>
+                {
+                    _fadeOverlay.color = RetroPalette.WithAlpha(c, t);
+                }, Ease.InOutQuad, true);
+            }
+
+            Time.timeScale = 1f;
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
+            SceneManager.LoadScene("SampleScene");
+        }
+
+        private IEnumerator LaunchEditorRoutine()
+        {
+            _isTransitioning = true;
+            RetroAudioManager.Instance?.PlayBoot();
+            LevelProgressManager.LaunchInEditorMode = true;
+            LevelProgressManager.PendingEditorSector = 0;
 
             if (_fadeOverlay != null)
             {
@@ -1154,6 +1260,21 @@ namespace Phosphor94
             var h = go.GetComponent<MenuHoverTarget>();
             if (h == null) h = go.AddComponent<MenuHoverTarget>();
             h.Init(onEnter);
+        }
+
+        private void ClearResetConfirmIfAway(int newIndex)
+        {
+            if (_resetConfirmPending && newIndex != 5)
+            {
+                _resetConfirmPending = false;
+                SyncSettingsUi();
+            }
+        }
+
+        private static void ClearEventFocus()
+        {
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(null);
         }
 
         private static void SetActive(GameObject go, bool active)

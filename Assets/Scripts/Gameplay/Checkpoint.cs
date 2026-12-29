@@ -8,7 +8,7 @@ namespace Phosphor94
         [SerializeField] private Sprite _onSprite;
 
         public bool IsActivated { get; private set; }
-        public Vector3 SpawnPosition => transform.position + Vector3.up * 0.15f;
+        public Vector3 SpawnPosition => transform.position - Vector3.up * 0.15f;
 
         private SpriteRenderer _sr;
 
@@ -33,8 +33,19 @@ namespace Phosphor94
 
         private void OnTriggerEnter2D(Collider2D other)
         {
+            TryActivate(other);
+        }
+
+        private void OnTriggerStay2D(Collider2D other)
+        {
+            TryActivate(other);
+        }
+
+        private void TryActivate(Collider2D other)
+        {
             if (IsActivated) return;
-            if (other.GetComponent<RetroPlayerController>() == null) return;
+            var player = other.GetComponent<RetroPlayerController>();
+            if (player == null || !player.IsControlEnabled) return;
 
             SetActivated(true);
             GameManager.Instance?.SetCheckpoint(SpawnPosition);

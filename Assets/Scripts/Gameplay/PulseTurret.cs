@@ -31,6 +31,7 @@ namespace Phosphor94
         private Collider2D _ownCollider;
         private TurretProjectile[] _pool;
         private int _poolCursor;
+        private readonly RaycastHit2D[] _muzzleHits = new RaycastHit2D[4];
 
         private TurretState _state = TurretState.Cooldown;
         private float _stateTimer;
@@ -131,6 +132,7 @@ namespace Phosphor94
         private void Update()
         {
             float dt = Time.deltaTime;
+            if (dt <= 0f) return;
             _stateTimer -= dt;
 
             if (_state == TurretState.Cooldown)
@@ -188,11 +190,50 @@ namespace Phosphor94
         {
             if (_pool == null || _pool.Length == 0) return;
 
+            const float muzzleOffset = 0.72f;
+            ContactFilter2D filter = new ContactFilter2D
+            {
+                useLayerMask = true,
+                layerMask = _groundMask,
+                useTriggers = false
+            };
+
+            int hitCount = Physics2D.BoxCast(
+                transform.position,
+                new Vector2(0.32f, 0.32f),
+                0f,
+                _fireDir,
+                filter,
+                _muzzleHits,
+                muzzleOffset);
+
+            bool blocked = false;
+            float closestDist = float.MaxValue;
+            Vector2 hitPoint = Vector2.zero;
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit2D hit = _muzzleHits[i];
+                if (hit.collider == null || hit.collider == _ownCollider || hit.collider.usedByEffector)
+                    continue;
+                if (hit.distance < closestDist)
+                {
+                    closestDist = hit.distance;
+                    hitPoint = hit.point;
+                    blocked = true;
+                }
+            }
+
+            if (blocked)
+            {
+                RetroVfxManager.Instance?.PlayProjectileHit(hitPoint);
+                return;
+            }
+
             TurretProjectile proj = _pool[_poolCursor];
             _poolCursor = (_poolCursor + 1) % _pool.Length;
             if (proj == null) return;
 
-            Vector3 muzzlePos = transform.position + (Vector3)(_fireDir * 0.64f);
+            Vector3 muzzlePos = transform.position + (Vector3)(_fireDir * muzzleOffset);
             proj.Launch(muzzlePos, _fireDir, _projectileSpeed, _projectileMaxLife, _groundMask, _ownCollider);
             RetroVfxManager.Instance?.PlayTurretMuzzle(muzzlePos, _fireDir);
 

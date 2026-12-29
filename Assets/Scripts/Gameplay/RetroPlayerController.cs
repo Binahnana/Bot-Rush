@@ -57,6 +57,7 @@ namespace Phosphor94
         public bool IsGrounded => _isGrounded;
         public int FacingDir => _facingDir;
         public bool IsControlEnabled { get; private set; } = false;
+        public Vector2 Velocity => _rb != null ? _rb.linearVelocity : Vector2.zero;
 
         private Rigidbody2D _rb;
         private BoxCollider2D _col;
@@ -85,6 +86,7 @@ namespace Phosphor94
         private Vector2 _dashDir = Vector2.right;
         private bool _canDash = true;
         private bool _prevCanDash = true;
+        private bool _prevDashFlash;
         private float _dashRestoreFlashTimer;
         private float _afterimageTimer;
         private float _wallSparkTimer;
@@ -95,6 +97,7 @@ namespace Phosphor94
         private bool _jumpHeld;
         private bool _jumpPressedBuffered;
         private bool _jumpReleasedThisFrame;
+        private bool _jumpCutArmed;
         private bool _dashPressedBuffered;
 
         // Debug / automation input hook (disabled by default)
@@ -103,6 +106,7 @@ namespace Phosphor94
         private bool _debugJumpPressed;
         private bool _debugDashPressed;
 
+        private GameObject _afterimagePoolRoot;
         private PlayerAfterimage[] _afterimagePool;
         private int _afterimageIndex;
         private bool _isDead;
@@ -164,15 +168,25 @@ namespace Phosphor94
 
         private void BuildAfterimagePool()
         {
-            GameObject poolRoot = new GameObject("PlayerAfterimagePool");
+            _afterimagePoolRoot = new GameObject("PlayerAfterimagePool");
             _afterimagePool = new PlayerAfterimage[8];
             for (int i = 0; i < _afterimagePool.Length; i++)
             {
                 GameObject go = new GameObject($"Afterimage_{i}");
-                go.transform.SetParent(poolRoot.transform, false);
+                go.transform.SetParent(_afterimagePoolRoot.transform, false);
                 var sr = go.AddComponent<SpriteRenderer>();
                 sr.sortingOrder = 14;
                 _afterimagePool[i] = go.AddComponent<PlayerAfterimage>();
+            }
+        }
+
+        public void ClearAfterimages()
+        {
+            if (_afterimagePool == null) return;
+            for (int i = 0; i < _afterimagePool.Length; i++)
+            {
+                if (_afterimagePool[i] != null)
+                    _afterimagePool[i].HideImmediate();
             }
         }
 
@@ -183,8 +197,48 @@ namespace Phosphor94
             {
                 _moveInput = Vector2.zero;
                 _jumpHeld = false;
+                _jumpBufferTimer = 0f;
                 _jumpPressedBuffered = false;
+                _jumpReleasedThisFrame = false;
+                _jumpCutArmed = false;
                 _dashPressedBuffered = false;
+            }
+        }
+
+        public void HaltForCutscene(int faceDir)
+        {
+            SetControlEnabled(false);
+            _dashTimer = 0f;
+            if (_rb != null)
+            {
+                Vector2 v = _rb.linearVelocity;
+                v.x = 0f;
+                _rb.linearVelocity = v;
+            }
+            if (faceDir != 0)
+            {
+                _facingDir = faceDir > 0 ? 1 : -1;
+                if (_visualRenderer != null)
+                    _visualRenderer.flipX = (_facingDir < 0);
+            }
+        }
+
+        public void SetCutsceneFreeze(bool frozen)
+        {
+            if (frozen)
+            {
+                SetControlEnabled(false);
+                _dashTimer = 0f;
+                if (_rb != null)
+                {
+                    _rb.linearVelocity = Vector2.zero;
+                    _rb.simulated = false;
+                }
+            }
+            else if (_rb != null && !_isDead)
+            {
+                _rb.simulated = true;
+                _rb.WakeUp();
             }
         }
 
@@ -217,8 +271,12 @@ namespace Phosphor94
 
         public void ApplyBounce(float velocityY)
         {
+            if (_isDead || _rb == null || !_rb.simulated || !IsControlEnabled) return;
             _dashTimer = 0f;
             _wallJumpLockTimer = 0f;
+            _jumpPressedBuffered = false;
+            _jumpReleasedThisFrame = false;
+            _jumpCutArmed = false;
             Vector2 v = _rb.linearVelocity;
             v.y = velocityY;
             _rb.linearVelocity = v;
@@ -240,6 +298,11 @@ namespace Phosphor94
         private void OnDestroy()
         {
             ClearIgnoredOneWayPlatform();
+            if (_afterimagePoolRoot != null)
+            {
+                Destroy(_afterimagePoolRoot);
+                _afterimagePoolRoot = null;
+            }
         }
 
         private void ClearIgnoredOneWayPlatform()
@@ -259,9 +322,10 @@ namespace Phosphor94
             ClearIgnoredOneWayPlatform();
             _ignoredOneWayPlatform = platformCol;
             Physics2D.IgnoreCollision(_col, _ignoredOneWayPlatform, true);
-            _dropThroughTimer = 0.20f;
-            _dropThroughMaxTimer = 0.50f;
+            _dropThroughTimer = 0.04f;
+            _dropThroughMaxTimer = 0.45f;
             _jumpBufferTimer = 0f;
+            _jumpCutArmed = false;
             _coyoteTimer = 0f;
             _jumpGroundIgnoreTimer = 0.06f;
             _isGrounded = false;
@@ -274,6 +338,7 @@ namespace Phosphor94
 
         public void ResetForSpawn(Vector3 spawnPos)
         {
+            ClearAfterimages();
             ClearIgnoredOneWayPlatform();
             _standingOneWayCollider = null;
             _debugInputActive = false;
@@ -288,6 +353,7 @@ namespace Phosphor94
             _jumpHeld = false;
             _jumpPressedBuffered = false;
             _jumpReleasedThisFrame = false;
+            _jumpCutArmed = false;
             _dashPressedBuffered = false;
             _isGrounded = false;
             _wasGrounded = false;
@@ -307,6 +373,7 @@ namespace Phosphor94
             _standingPlatform = null;
             _canDash = true;
             _prevCanDash = true;
+            _prevDashFlash = false;
             _dashRestoreFlashTimer = 0f;
             _visualScale = Vector3.one;
             if (_visualRoot != null)
@@ -325,6 +392,7 @@ namespace Phosphor94
         public void SetDeadVisual()
         {
             _isDead = true;
+            ClearAfterimages();
             _rb.linearVelocity = Vector2.zero;
             _rb.simulated = false;
             _col.enabled = false;
@@ -336,11 +404,7 @@ namespace Phosphor94
         {
             if (_isDead) return;
 
-            if (Time.timeScale > 0f && IsControlEnabled)
-            {
-                ReadInput();
-            }
-            else if (_debugInputActive && IsControlEnabled)
+            if (IsControlEnabled)
             {
                 ReadInput();
             }
@@ -477,10 +541,12 @@ namespace Phosphor94
             Vector2 vel = _rb.linearVelocity;
 
             bool willGroundJump = !wantsOneWayDrop && _jumpBufferTimer > 0f && _coyoteTimer > 0f && IsControlEnabled;
-            if (_isGrounded && _standingPlatform != null && _dashTimer <= 0f && !willGroundJump)
+            bool willDashJump = _dashTimer > 0f && !wantsOneWayDrop && _jumpBufferTimer > 0f && (_isGrounded || _coyoteTimer > 0f) && _dashDir.y <= 0.1f && IsControlEnabled;
+            if (_isGrounded && _standingPlatform != null && _dashTimer <= 0f)
             {
                 Vector2 carry = _standingPlatform.StepDelta;
-                if (carry.y > 0f) carry.y = 0f; // 上升方向由 vel.y = PlatformVelocity.y 精确锁步驱动
+                if (willGroundJump || willDashJump) carry = Vector2.zero;
+                else if (carry.y > 0f) carry.y = 0f; // 上升方向由 vel.y = PlatformVelocity.y 精确锁步驱动
                 if (carry.sqrMagnitude > 0f)
                     _rb.position += carry;
             }
@@ -491,15 +557,18 @@ namespace Phosphor94
                 if (!wantsOneWayDrop && _jumpBufferTimer > 0f && (_isGrounded || _coyoteTimer > 0f) && _dashDir.y <= 0.1f && IsControlEnabled)
                 {
                     float jumpDirX = Mathf.Abs(_dashDir.x) > 0.1f ? Mathf.Sign(_dashDir.x) : _facingDir;
+                    float platformVelX = _standingPlatform != null ? _standingPlatform.PlatformVelocity.x : 0f;
                     _dashTimer = 0f;
                     _dashJumpTrailTimer = 0.14f;
                     _afterimageTimer = 0f;
-                    vel.x = jumpDirX * _dashJumpSpeed;
+                    vel.x = Mathf.Clamp(jumpDirX * _dashJumpSpeed + platformVelX, -(_dashJumpSpeed + 4.5f), _dashJumpSpeed + 4.5f);
                     vel.y = _jumpVelocity;
-                    if (_jumpReleasedThisFrame)
+                    _jumpCutArmed = true;
+                    _jumpReleasedThisFrame = false;
+                    if (_jumpCutArmed && !_jumpHeld && vel.y > 0f)
                     {
-                        _jumpReleasedThisFrame = false;
-                        if (vel.y > 0f) vel.y *= _jumpCutMult;
+                        vel.y *= _jumpCutMult;
+                        _jumpCutArmed = false;
                     }
                     vel.y -= _gravity * Time.fixedDeltaTime;
                     _facingDir = jumpDirX >= 0f ? 1 : -1;
@@ -523,10 +592,12 @@ namespace Phosphor94
                     _dashTimer = 0f;
                     vel.x = -wDir * _wallJumpVelocity.x;
                     vel.y = _wallJumpVelocity.y;
-                    if (_jumpReleasedThisFrame)
+                    _jumpCutArmed = true;
+                    _jumpReleasedThisFrame = false;
+                    if (_jumpCutArmed && !_jumpHeld && vel.y > 0f)
                     {
-                        _jumpReleasedThisFrame = false;
-                        if (vel.y > 0f) vel.y *= _jumpCutMult;
+                        vel.y *= _jumpCutMult;
+                        _jumpCutArmed = false;
                     }
                     vel.y -= _gravity * Time.fixedDeltaTime;
                     _facingDir = -wDir;
@@ -612,7 +683,10 @@ namespace Phosphor94
             // Ground / coyote jump
             else if (_jumpBufferTimer > 0f && _coyoteTimer > 0f && IsControlEnabled)
             {
+                float platformVelX = _standingPlatform != null ? _standingPlatform.PlatformVelocity.x : 0f;
+                vel.x = Mathf.Clamp(vel.x + platformVelX, -(_maxRunSpeed + 4.5f), _maxRunSpeed + 4.5f);
                 vel.y = _jumpVelocity;
+                _jumpCutArmed = true;
                 _jumpBufferTimer = 0f;
                 _coyoteTimer = 0f;
                 _jumpGroundIgnoreTimer = 0.06f;
@@ -629,6 +703,7 @@ namespace Phosphor94
                 int wDir = _wallDir != 0 ? _wallDir : _lastWallDir;
                 vel.x = -wDir * _wallJumpVelocity.x;
                 vel.y = _wallJumpVelocity.y;
+                _jumpCutArmed = true;
                 _facingDir = -wDir;
                 _wallJumpLockTimer = _wallJumpLockTime;
                 _jumpBufferTimer = 0f;
@@ -646,10 +721,15 @@ namespace Phosphor94
             if (_jumpReleasedThisFrame)
             {
                 _jumpReleasedThisFrame = false;
-                if (vel.y > 0f)
-                {
-                    vel.y *= _jumpCutMult;
-                }
+            }
+            if (_jumpCutArmed && !_jumpHeld && vel.y > 0f)
+            {
+                vel.y *= _jumpCutMult;
+                _jumpCutArmed = false;
+            }
+            else if (_jumpCutArmed && (vel.y <= 0f || _isGrounded))
+            {
+                _jumpCutArmed = false;
             }
 
             // Wall slide
@@ -722,6 +802,8 @@ namespace Phosphor94
 
         private void StartDash(bool suppressHitstop = false)
         {
+            _dashRestoreFlashTimer = 0f;
+            _jumpCutArmed = false;
             Vector2 dir = ComputeDashDirection();
 
             _dashDir = dir;
@@ -805,12 +887,12 @@ namespace Phosphor94
                 Collider2D col = _hitBuffer[i];
                 if (col == null || col == _ignoredOneWayPlatform) continue;
                 bool isOneWay = col.usedByEffector;
-                if (isOneWay)
+                MovingPlatform mp = col.GetComponent<MovingPlatform>();
+                if (isOneWay && mp == null)
                 {
-                    if (outerMinY < col.bounds.max.y - 0.24f)
+                    if (outerMinY < col.bounds.max.y - 0.08f || _rb.linearVelocity.y > 0.05f)
                         continue;
                 }
-                MovingPlatform mp = col.GetComponent<MovingPlatform>();
                 if (mp != null)
                 {
                     float topY = col.bounds.max.y;
@@ -835,6 +917,7 @@ namespace Phosphor94
                 }
             }
             bool staticGroundHit = solidNonEffectorHit || foundOneWayCollider != null;
+            bool onlyOneWayHit = !solidNonEffectorHit && foundPlatform == null && foundOneWayCollider != null;
 
             float platformVelY = foundPlatform != null ? foundPlatform.PlatformVelocity.y : 0f;
             bool staticOrDescendSupported = staticGroundHit || (foundPlatform != null && platformVelY <= 0.01f);
@@ -843,13 +926,14 @@ namespace Phosphor94
                                            (outerMinY - foundPlatformTopY) <= 0.045f &&
                                            _rb.linearVelocity.y <= platformVelY + 0.35f;
 
+            float maxGroundVelY = onlyOneWayHit ? 0.05f : 0.15f;
             if (_jumpGroundIgnoreTimer > 0f)
             {
                 _isGrounded = false;
             }
             else
             {
-                _isGrounded = (staticOrDescendSupported && _rb.linearVelocity.y <= 0.15f) || risingPlatformSupported;
+                _isGrounded = (staticOrDescendSupported && _rb.linearVelocity.y <= maxGroundVelY) || risingPlatformSupported;
             }
 
             _isRestingOnGround = false;
@@ -868,7 +952,7 @@ namespace Phosphor94
                 {
                     RaycastHit2D hit = _castBuffer[i];
                     if (hit.collider == null || hit.collider == _ignoredOneWayPlatform || hit.normal.y <= 0.5f || hit.distance <= 0f) continue;
-                    if (hit.collider.usedByEffector && outerMinY < hit.collider.bounds.max.y - 0.24f)
+                    if (hit.collider.usedByEffector && hit.collider.GetComponent<MovingPlatform>() == null && (outerMinY < hit.collider.bounds.max.y - 0.08f || _rb.linearVelocity.y > 0.05f))
                         continue;
                     if (hit.point.y > highestSurfaceTopY)
                         highestSurfaceTopY = hit.point.y;
@@ -895,6 +979,7 @@ namespace Phosphor94
             if (_isGrounded)
             {
                 _coyoteTimer = _coyoteTime;
+                _jumpCutArmed = false;
                 if (!_wasGrounded)
                 {
                     SetSquash(1.26f, 0.78f);
@@ -909,6 +994,23 @@ namespace Phosphor94
                         _dashRestoreFlashTimer = 0.14f;
                     }
                     _canDash = true;
+                }
+
+                if (IsControlEnabled)
+                {
+                    for (int i = 0; i < groundCount; i++)
+                    {
+                        Collider2D col = _hitBuffer[i];
+                        if (col == null) continue;
+                        CrumblePlatform crumble = col.GetComponent<CrumblePlatform>();
+                        if (crumble == null) continue;
+                        float topY = col.bounds.max.y;
+                        if (outerMinY >= topY - 0.12f && outerMinY <= topY + 0.08f &&
+                            (_standingPlatform == null || topY >= foundPlatformTopY - 0.02f))
+                        {
+                            crumble.TriggerCrumble();
+                        }
+                    }
                 }
             }
 
@@ -980,10 +1082,12 @@ namespace Phosphor94
                     : (_idle1 != null ? _idle1 : _idle0);
             }
 
-            if (_prevCanDash != _canDash || _dashRestoreFlashTimer > 0f)
+            bool dashFlash = _dashRestoreFlashTimer > 0f;
+            if (_prevCanDash != _canDash || dashFlash || _prevDashFlash)
             {
                 ApplySpriteColor();
                 _prevCanDash = _canDash;
+                _prevDashFlash = dashFlash;
             }
         }
 
