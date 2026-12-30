@@ -30,6 +30,7 @@ namespace Phosphor94.Editor
         public const string FontPngPath = "Assets/Art/Fonts/DosFont8x8.png";
         public const string FontMatPath = "Assets/Art/Fonts/DosFont8x8.mat";
         public const string FontAssetPath = "Assets/Art/Fonts/DosFont8x8.fontsettings";
+        public const string CjkFontAssetPath = "Assets/Art/Fonts/FusionPixel12_zh_hans.ttf";
 
         [MenuItem("Phosphor94/Generate All Retro Assets")]
         public static void GenerateAllAssets()
@@ -39,6 +40,7 @@ namespace Phosphor94.Editor
             EnsureDir(FontsDir);
 
             GenerateDosFont8x8();
+            ConfigureChinesePixelFont();
             GeneratePlayerSprites();
             GenerateTileAndPropSprites();
             GenerateUiIconSprites();
@@ -257,6 +259,34 @@ namespace Phosphor94.Editor
             so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorUtility.SetDirty(font);
+        }
+
+        // ============================================================
+        // 1b. FUSION PIXEL 12PX MONOSPACED ZH_HANS (HINTED RASTER)
+        // ============================================================
+        [MenuItem("Phosphor94/Configure Chinese Pixel Font")]
+        public static void ConfigureChinesePixelFont()
+        {
+            AssetDatabase.ImportAsset(CjkFontAssetPath, ImportAssetOptions.ForceSynchronousImport);
+            TrueTypeFontImporter importer = AssetImporter.GetAtPath(CjkFontAssetPath) as TrueTypeFontImporter;
+            if (importer == null)
+            {
+                Debug.LogWarning($"[Phosphor94] Chinese pixel font importer not found at '{CjkFontAssetPath}'.");
+                return;
+            }
+
+            importer.fontRenderingMode = FontRenderingMode.HintedRaster;
+            importer.includeFontData = true;
+            importer.fontTextureCase = FontTextureCase.Dynamic;
+            importer.fontSize = 12;
+            importer.SaveAndReimport();
+
+            Font cjkFont = AssetDatabase.LoadAssetAtPath<Font>(CjkFontAssetPath);
+            if (cjkFont != null && cjkFont.material != null && cjkFont.material.mainTexture != null)
+            {
+                cjkFont.material.mainTexture.filterMode = FilterMode.Point;
+                EditorUtility.SetDirty(cjkFont.material);
+            }
         }
 
         // Complete crisp 5x7 bitmap font table (ASCII 32..126)

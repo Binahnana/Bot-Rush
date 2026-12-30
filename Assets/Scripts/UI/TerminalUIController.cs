@@ -180,13 +180,13 @@ namespace Phosphor94
             if (_crtToggleLabel != null)
             {
                 bool on = GameSettings.CrtEffectEnabled;
-                _crtToggleLabel.text = on ? "CRT FX: ON" : "CRT FX: OFF";
+                _crtToggleLabel.text = on ? "CRT特效: 开" : "CRT特效: 关";
                 _crtToggleLabel.color = on ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
             }
             if (_shakeToggleLabel != null)
             {
                 bool on = GameSettings.ScreenShakeEnabled;
-                _shakeToggleLabel.text = on ? "SHAKE: ON" : "SHAKE: OFF";
+                _shakeToggleLabel.text = on ? "屏幕震动: 开" : "屏幕震动: 关";
                 _shakeToggleLabel.color = on ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent;
             }
         }
@@ -198,7 +198,7 @@ namespace Phosphor94
                 float alpha = Mathf.Lerp(0.45f, 1.0f, (Mathf.Sin(Time.unscaledTime * 4.5f) + 1f) * 0.5f);
                 _titlePromptText.color = RetroPalette.WithAlpha(RetroPalette.AmberAccent, alpha);
                 string cursor = (Mathf.FloorToInt(Time.unscaledTime * 2.5f) % 2 == 0) ? "_" : " ";
-                _titlePromptText.text = $"> PRESS [SPACE] TO BOOT {cursor}";
+                _titlePromptText.text = $"> 按 [空格] 启动系统 {cursor}";
             }
         }
 
@@ -270,14 +270,14 @@ namespace Phosphor94
             {
                 if (isFullRun)
                 {
-                    _endedHeaderText.text = "=== EXECUTION COMPLETE ===";
+                    _endedHeaderText.text = "=== 全程执行完成 ===";
                     _endedHeaderText.color = RetroPalette.PhosphorBright;
                 }
                 else
                 {
                     _endedHeaderText.text = runStartSector >= totalSectors - 1
-                        ? $"=== S{(runStartSector + 1):00} CLEAR // PARTIAL ==="
-                        : $"=== S{(runStartSector + 1):00}-S{totalSectors:00} // PARTIAL ===";
+                        ? $"=== 第{(runStartSector + 1):00}关通关 // 非全程 ==="
+                        : $"=== 第{(runStartSector + 1):00}-{totalSectors:00}关 // 非全程 ===";
                     _endedHeaderText.color = RetroPalette.AmberBright;
                 }
             }
@@ -285,9 +285,9 @@ namespace Phosphor94
             if (_endedStatsText != null)
             {
                 _endedStatsText.text =
-                    $"TIME    : {GameManager.FormatTime(time)}\n" +
-                    $"STARS   : {starsCollected}/{starsTotal}\n" +
-                    $"CRASHES : {crashes:000}";
+                    $"用时 : {GameManager.FormatTime(time)}\n" +
+                    $"星星 : {starsCollected}/{starsTotal}\n" +
+                    $"失误 : {crashes:000}";
             }
 
             if (_endedBestText != null)
@@ -296,12 +296,12 @@ namespace Phosphor94
                 {
                     if (bestTime >= 0f)
                     {
-                        string tag = isNewBest ? " [NEW!]" : "";
-                        _endedBestText.text = $"BEST    : {GameManager.FormatTime(bestTime)}{tag}";
+                        string tag = isNewBest ? " [新纪录!]" : "";
+                        _endedBestText.text = $"最佳 : {GameManager.FormatTime(bestTime)}{tag}";
                     }
                     else
                     {
-                        _endedBestText.text = "BEST    : --:--.--";
+                        _endedBestText.text = "最佳 : --:--.--";
                     }
                     _endedBestText.color = isNewBest ? RetroPalette.AmberBright : RetroPalette.PhosphorMain;
                 }
@@ -309,12 +309,12 @@ namespace Phosphor94
                 {
                     if (bestTime >= 0f)
                     {
-                        _endedBestText.text = $"FULL BEST : {GameManager.FormatTime(bestTime)}";
+                        _endedBestText.text = $"全程最佳 : {GameManager.FormatTime(bestTime)}";
                         _endedBestText.color = RetroPalette.PhosphorMain;
                     }
                     else
                     {
-                        _endedBestText.text = "FULL BEST : --:--.-- (S01 RUN)";
+                        _endedBestText.text = "全程最佳 : --:--.-- (需从第1关开始)";
                         _endedBestText.color = RetroPalette.AmberAccent;
                     }
                 }
@@ -324,12 +324,12 @@ namespace Phosphor94
             {
                 if (isFullRun)
                 {
-                    _endedRankText.text = $"RANK: {rank}";
+                    _endedRankText.text = $"评级: {rank}";
                     _endedRankText.color = rank.StartsWith("S") ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
                 }
                 else
                 {
-                    _endedRankText.text = "RANK: -- (PARTIAL)";
+                    _endedRankText.text = "评级: -- (非全程)";
                     _endedRankText.color = RetroPalette.AmberAccent;
                 }
             }
@@ -337,17 +337,19 @@ namespace Phosphor94
             if (_playAgainButtonLabel != null)
             {
                 _playAgainButtonLabel.text = isFullRun
-                    ? "[SPC] RETRY"
-                    : $"[SPC] RETRY S{(runStartSector + 1):00}";
+                    ? "[空格] 再来一次"
+                    : $"[空格] 重玩第{(runStartSector + 1):00}关";
             }
 
             ClearSelection();
         }
 
-        public void UpdateHud(int sectorNum, int sectorTotal, int starsCollected, int starsTotal, float runTime, int crashes, bool canDash)
+        public void UpdateHud(int sectorNum, int sectorTotal, int starsCollected, int starsTotal, float runTime, int crashes, bool canDash, string sectorLabelOverride = null)
         {
             if (_hudSectorText != null)
-                _hudSectorText.text = $"S{sectorNum:00}/{sectorTotal:00}";
+                _hudSectorText.text = string.IsNullOrEmpty(sectorLabelOverride)
+                    ? $"第{sectorNum:00}/{sectorTotal:00}关"
+                    : sectorLabelOverride;
 
             if (_hudStarText != null)
             {
@@ -364,8 +366,8 @@ namespace Phosphor94
 
             if (_hudStatusText != null)
             {
-                string dashStr = canDash ? "OK" : "--";
-                _hudStatusText.text = $"ERR:{crashes:000} D:{dashStr}";
+                string dashStr = canDash ? "就绪" : "冷却";
+                _hudStatusText.text = $"失误:{crashes:000} 冲刺:{dashStr}";
                 _hudStatusText.color = canDash ? RetroPalette.PhosphorMain : RetroPalette.AmberAccent;
             }
         }

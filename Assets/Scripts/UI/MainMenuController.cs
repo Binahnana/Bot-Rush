@@ -105,9 +105,9 @@ namespace Phosphor94
         private Color[] _mainButtonBaseTextColors;
 
         private Text _levelBackLabel;
-        private string _levelBackBaseLabel = "BACK";
+        private string _levelBackBaseLabel = "返回";
         private Text _settingsBackLabel;
-        private string _settingsBackBaseLabel = "BACK";
+        private string _settingsBackBaseLabel = "返回";
         private Text _musicLabel;
         private Image _musicFillImage;
         private Text _sfxLabel;
@@ -709,7 +709,7 @@ namespace Phosphor94
             float best = LevelProgressManager.GetBestRunTime();
             string bestStr = best >= 0f ? GameManager.FormatTime(best) : "--:--.--";
             _progressFooterText.text =
-                $"CLR:{LevelProgressManager.ClearedCount}/{LevelProgressManager.TotalSectors}  *{LevelProgressManager.TotalCollectedStars}/{LevelProgressManager.TotalPossibleStars}  BEST:{bestStr}";
+                $"通关:{LevelProgressManager.ClearedCount}/{LevelProgressManager.TotalSectors}  星:{LevelProgressManager.TotalCollectedStars}/{LevelProgressManager.TotalPossibleStars}  最佳:{bestStr}";
         }
 
         private int GetTotalPages()
@@ -735,7 +735,7 @@ namespace Phosphor94
         {
             if (_levelFeedbackText != null)
             {
-                _levelFeedbackText.text = "PG " + (_currentPage + 1) + "/" + totalPages + "  W/S:SEL  SPC:PLAY  A/D:PG";
+                _levelFeedbackText.text = $"第 {_currentPage + 1}/{totalPages} 页  W/S:选择  空格:开始  A/D:翻页";
                 _levelFeedbackText.color = RetroPalette.PhosphorMain;
             }
         }
@@ -749,7 +749,7 @@ namespace Phosphor94
             if (_levelSelectHeaderText != null)
             {
                 _levelSelectHeaderText.text =
-                    $"SELECT SECTOR [{LevelProgressManager.UnlockedCount}/{totalSectors}] P{_currentPage + 1}/{totalPages}";
+                    $"选择关卡 [{LevelProgressManager.UnlockedCount}/{totalSectors}] 第{_currentPage + 1}/{totalPages}页";
             }
 
             UpdatePageButtonVisual(_prevPageButton, _currentPage > 0);
@@ -806,7 +806,7 @@ namespace Phosphor94
                 }
                 if (row.StatusText != null)
                 {
-                    row.StatusText.text = unlocked ? (cleared ? "[CLEAR]" : "[PLAY]") : "[LOCKED]";
+                    row.StatusText.text = unlocked ? (cleared ? "[已通关]" : "[可游玩]") : "[未解锁]";
                     row.StatusText.color = unlocked
                         ? (cleared ? RetroPalette.AmberBright : RetroPalette.PhosphorBright)
                         : LockedStatusColor;
@@ -945,8 +945,8 @@ namespace Phosphor94
 
         private void ApplySettingsHighlight()
         {
-            ApplySliderHighlight(_musicLabel, _musicValueText, _musicFillImage, "MUSIC", _settingsIndex == 0);
-            ApplySliderHighlight(_sfxLabel, _sfxValueText, _sfxFillImage, "SFX", _settingsIndex == 1);
+            ApplySliderHighlight(_musicLabel, _musicValueText, _musicFillImage, "音乐", _settingsIndex == 0);
+            ApplySliderHighlight(_sfxLabel, _sfxValueText, _sfxFillImage, "音效", _settingsIndex == 1);
 
             ApplySettingsButtonHighlight(_crtToggleButton, _crtToggleLabel, _settingsIndex == 2,
                 GameSettings.CrtEffectEnabled ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent);
@@ -1019,7 +1019,7 @@ namespace Phosphor94
                 TriggerRowShake(rowSlot);
                 if (_levelFeedbackText != null)
                 {
-                    _levelFeedbackText.text = "LOCKED // CLEAR PREVIOUS SECTOR";
+                    _levelFeedbackText.text = "未解锁 // 请先通关上一关卡";
                     _levelFeedbackText.color = RetroPalette.CrimsonHazard;
                 }
                 return;
@@ -1055,7 +1055,6 @@ namespace Phosphor94
             _isTransitioning = true;
             RetroAudioManager.Instance?.PlayBoot();
             LevelProgressManager.LaunchInEditorMode = true;
-            LevelProgressManager.PendingEditorSector = 0;
 
             if (_fadeOverlay != null)
             {
@@ -1090,27 +1089,27 @@ namespace Phosphor94
 
             if (_crtToggleLabel != null)
             {
-                _crtToggleLabel.text = GameSettings.CrtEffectEnabled ? "CRT FX: ON" : "CRT FX: OFF";
+                _crtToggleLabel.text = GameSettings.CrtEffectEnabled ? "CRT特效: 开" : "CRT特效: 关";
             }
 
             if (_shakeToggleLabel != null)
             {
-                _shakeToggleLabel.text = GameSettings.ScreenShakeEnabled ? "SHAKE: ON" : "SHAKE: OFF";
+                _shakeToggleLabel.text = GameSettings.ScreenShakeEnabled ? "屏幕震动: 开" : "屏幕震动: 关";
             }
 
             if (_unlockAllLabel != null)
             {
-                _unlockAllLabel.text = _unlockCompletedNotice ? "ALL SECTORS OPEN!" : "UNLOCK ALL";
+                _unlockAllLabel.text = _unlockCompletedNotice ? "已解锁全部关卡!" : "解锁全部关卡";
             }
 
             if (_resetProgressLabel != null)
             {
                 if (_resetCompletedNotice)
-                    _resetProgressLabel.text = "PROGRESS RESET!";
+                    _resetProgressLabel.text = "进度已重置!";
                 else if (_resetConfirmPending)
-                    _resetProgressLabel.text = "CONFIRM RESET?";
+                    _resetProgressLabel.text = "确认重置?";
                 else
-                    _resetProgressLabel.text = "RESET PROGRESS";
+                    _resetProgressLabel.text = "重置游戏进度";
             }
 
             ApplySettingsHighlight();

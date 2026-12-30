@@ -59,6 +59,29 @@ namespace Phosphor94
             {
                 _degaussButton.onClick.AddListener(TriggerDegauss);
             }
+
+            EnforcePointFontFiltering();
+            Font.textureRebuilt -= HandleFontTextureRebuilt;
+            Font.textureRebuilt += HandleFontTextureRebuilt;
+        }
+
+        private static void HandleFontTextureRebuilt(Font font)
+        {
+            if (font != null && font.dynamic && font.material != null && font.material.mainTexture != null)
+            {
+                font.material.mainTexture.filterMode = FilterMode.Point;
+            }
+        }
+
+        private static void EnforcePointFontFiltering()
+        {
+            var texts = FindObjectsByType<Text>(FindObjectsInactive.Include);
+            for (int i = 0; i < texts.Length; i++)
+            {
+                Font f = texts[i] != null ? texts[i].font : null;
+                if (f != null && f.dynamic && f.material != null && f.material.mainTexture != null)
+                    f.material.mainTexture.filterMode = FilterMode.Point;
+            }
         }
 
         private void OnEnable()
@@ -98,6 +121,7 @@ namespace Phosphor94
         private void OnDestroy()
         {
             GameSettings.OnSettingsChanged -= ApplyCrtSettings;
+            Font.textureRebuilt -= HandleFontTextureRebuilt;
             if (_runtimeCrtMat != null)
             {
                 Destroy(_runtimeCrtMat);

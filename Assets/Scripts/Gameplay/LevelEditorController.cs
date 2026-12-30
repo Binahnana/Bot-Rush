@@ -8,7 +8,8 @@ using UnityEngine.UI;
 namespace Phosphor94
 {
     /// <summary>
-    /// In-game retro CRT tilemap editor for editing, playtesting, and saving the 8 official sectors.
+    /// In-game retro CRT tilemap editor isolated exclusively to local custom maps,
+    /// supporting create/save/switch/delete, direct playtest, and share-code export/import.
     /// Strict ASCII UI rendered with the native 8x8 DOS bitmap font and RetroPalette colors.
     /// </summary>
     [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
@@ -74,58 +75,56 @@ namespace Phosphor94
         [SerializeField] private Font _dosFont;
         [SerializeField] private Sprite _whiteSquare;
 
-        private const int MinWidth = 24;
-        private const int MaxWidth = 192;
-        private const int MinHeight = 14;
-        private const int MaxHeight = 56;
+        private const int MinWidth = CustomMapRepository.MinWidth;
+        private const int MaxWidth = CustomMapRepository.MaxWidth;
+        private const int MinHeight = CustomMapRepository.MinHeight;
+        private const int MaxHeight = CustomMapRepository.MaxHeight;
         private const int MaxUndoSteps = 50;
         private const float MinOrthoSize = 4.5f;
-        private const string EditorKeyHintText = "LMB:DRAW RMB:ERASE WASD/MMB:PAN\nWHEEL:ZOOM R:ROT TAB:TEST ^S:SAVE";
+        private const string EditorKeyHintText = "左键:绘制 右键:擦除 WASD/中键:平移\nTAB:游玩 ^S:保存 ^V:导入 R:旋转";
 
         private static readonly PaletteEntry[] PaletteEntries =
         {
-            new PaletteEntry('.', "ERASE"),
-            new PaletteEntry('#', "SOLID"),
-            new PaletteEntry('-', "ONE-WAY"),
-            new PaletteEntry('M', "MOVE-H"),
-            new PaletteEntry('V', "MOVE-V"),
-            new PaletteEntry('C', "CRUMBLE"),
-            new PaletteEntry('B', "BOUNCE"),
-            new PaletteEntry('D', "DASH NODE"),
-            new PaletteEntry('^', "SPIKE"),
-            new PaletteEntry('Z', "LASER V-A"),
-            new PaletteEntry('z', "LASER V-B"),
-            new PaletteEntry('H', "LASER H-A"),
-            new PaletteEntry('h', "LASER H-B"),
-            new PaletteEntry('L', "TURRET"),
-            new PaletteEntry('O', "SAW-H"),
-            new PaletteEntry('I', "SAW-V"),
-            new PaletteEntry('G', "DOOR CH0"),
-            new PaletteEntry('X', "DOOR CH1"),
-            new PaletteEntry('P', "SW CH0"),
-            new PaletteEntry('Q', "SW CH1"),
-            new PaletteEntry('*', "STAR"),
-            new PaletteEntry('S', "SPAWN"),
-            new PaletteEntry('K', "CHECKPT"),
-            new PaletteEntry('E', "EXIT"),
-            new PaletteEntry('@', "BOSS"),
-            new PaletteEntry(' ', "ROTATE", isRotateAction: true)
+            new PaletteEntry('.', "橡皮擦"),
+            new PaletteEntry('#', "实心砖"),
+            new PaletteEntry('-', "单向板"),
+            new PaletteEntry('M', "水平移动台"),
+            new PaletteEntry('V', "垂直升降台"),
+            new PaletteEntry('C', "碎裂平台"),
+            new PaletteEntry('B', "弹跳垫"),
+            new PaletteEntry('D', "冲刺晶核"),
+            new PaletteEntry('^', "尖刺"),
+            new PaletteEntry('Z', "竖激光A"),
+            new PaletteEntry('z', "竖激光B"),
+            new PaletteEntry('H', "横激光A"),
+            new PaletteEntry('h', "横激光B"),
+            new PaletteEntry('L', "炮塔"),
+            new PaletteEntry('O', "横电锯"),
+            new PaletteEntry('I', "竖电锯"),
+            new PaletteEntry('G', "闸门0"),
+            new PaletteEntry('X', "闸门1"),
+            new PaletteEntry('P', "开关0"),
+            new PaletteEntry('Q', "开关1"),
+            new PaletteEntry('*', "星星"),
+            new PaletteEntry('S', "出生点"),
+            new PaletteEntry('K', "检查点"),
+            new PaletteEntry('E', "终点门"),
+            new PaletteEntry('@', "主机警卫"),
+            new PaletteEntry(' ', "旋转", isRotateAction: true)
         };
 
         private bool _isOpen;
         private bool _isInPlaytest;
         private bool _uiBuilt;
-        private int _sectorIndex;
-        private string _codeName = "01_BOOT_SECTOR";
-        private string _displayTitle = "SECTOR 01 // BOOT_SECTOR";
-        private string _archetypeTag = "BOOT";
+        private string _currentMapId;
+        private string _mapName = "自定义_01";
         private SectorTheme _theme = SectorTheme.PhosphorGreen;
+        private bool _isDirty;
 
-        private int _width = 50;
-        private int _height = 16;
+        private int _width = CustomMapRepository.DefaultWidth;
+        private int _height = CustomMapRepository.DefaultHeight;
         private char[,] _grid;
 
-        private readonly HashSet<int> _dirtySectors = new HashSet<int>();
         private readonly List<EditorSnapshot> _undoStack = new List<EditorSnapshot>();
         private readonly List<EditorSnapshot> _redoStack = new List<EditorSnapshot>();
 
@@ -147,7 +146,11 @@ namespace Phosphor94
         private Vector3 _panLastWorld;
 
         private float _toastTimer;
-        private float _rstConfirmTimer;
+        private float _newConfirmTimer;
+        private float _delConfirmTimer;
+        private float _impConfirmTimer;
+        private float _switchConfirmTimer;
+        private int _pendingSwitchDelta;
         private float _exitConfirmTimer;
         private int _suppressHotkeyFrame = -1;
         private int _statSpawns;
@@ -169,7 +172,9 @@ namespace Phosphor94
         // UI references
         private RectTransform _topBarRt;
         private RectTransform _bottomBarRt;
-        private Text _sectorTitleText;
+        private Text _mapTitleText;
+        private Image _newBtnBorder;
+        private Text _newBtnText;
         private Text _themeBtnText;
         private Image _saveBtnBorder;
         private Text _saveBtnText;
@@ -177,8 +182,10 @@ namespace Phosphor94
         private Text _heightText;
         private Text _undoBtnText;
         private Text _redoBtnText;
-        private Image _rstBtnBorder;
-        private Text _rstBtnText;
+        private Image _delBtnBorder;
+        private Text _delBtnText;
+        private Image _impBtnBorder;
+        private Text _impBtnText;
         private GameObject _normalStatusGroup;
         private Text _brushStatusText;
         private Text _coordStatusText;
@@ -188,9 +195,9 @@ namespace Phosphor94
 
         public bool IsOpen => _isOpen;
 
-        public void OpenEditor(int sectorIndex)
+        public void OpenEditor()
         {
-            SectorBuilder.EnsureRepositoryLoaded();
+            CustomMapRepository.EnsureLoaded();
             if (_crtRaycaster == null)
                 _crtRaycaster = FindAnyObjectByType<CrtGraphicRaycaster>();
             if (_parallax == null)
@@ -199,21 +206,27 @@ namespace Phosphor94
             EnsureUiBuilt();
             EnsureWorldVisualsBuilt();
 
-            _dirtySectors.Clear();
             _isInPlaytest = false;
             _isOpen = true;
             _suppressHotkeyFrame = Time.frameCount;
-            _rstConfirmTimer = 0f;
-            _exitConfirmTimer = 0f;
+            ResetConfirmTimers();
             _toastTimer = 0f;
 
             if (_editorUiRoot != null) _editorUiRoot.SetActive(true);
             if (_editorWorldRoot != null) _editorWorldRoot.gameObject.SetActive(true);
 
             _cameraRig?.SetEditorMode(true);
-            LoadSectorIntoEditor(Mathf.Clamp(sectorIndex, 0, Mathf.Max(0, SectorRepository.SectorCount - 1)), fitCamera: true);
+            if (CustomMapRepository.MapCount > 0)
+            {
+                LoadCustomMapIntoEditor(CustomMapRepository.GetMap(0), fitCamera: true);
+            }
+            else
+            {
+                LoadNewBlankDraft(fitCamera: true);
+            }
+
             _bezel?.SetKeyHintText(EditorKeyHintText);
-            ShowToast("MAP EDITOR READY // TAB:TEST  CTRL+S:SAVE", RetroPalette.PhosphorBright, 2.2f);
+            ShowToast("自定义地图编辑器 // TAB:游玩 ^S:保存", RetroPalette.PhosphorBright, 2.2f);
         }
 
         public void ReturnFromPlaytest()
@@ -239,7 +252,7 @@ namespace Phosphor94
             UpdateCursorVisual();
             RefreshTopBar();
             RefreshStatusBar();
-            ShowToast("BACK TO EDITOR", RetroPalette.AmberBright, 1.2f);
+            ShowToast("已返回编辑器", RetroPalette.AmberBright, 1.2f);
         }
 
         private void OnDestroy()
@@ -268,6 +281,16 @@ namespace Phosphor94
                 HandleMouse(mouse, kb);
         }
 
+        private void ResetConfirmTimers()
+        {
+            _newConfirmTimer = 0f;
+            _delConfirmTimer = 0f;
+            _impConfirmTimer = 0f;
+            _switchConfirmTimer = 0f;
+            _pendingSwitchDelta = 0;
+            _exitConfirmTimer = 0f;
+        }
+
         private void UpdateTimers(float dt)
         {
             if (_toastTimer > 0f)
@@ -281,13 +304,45 @@ namespace Phosphor94
                 }
             }
 
-            if (_rstConfirmTimer > 0f)
+            bool needTopBarRefresh = false;
+
+            if (_newConfirmTimer > 0f)
             {
-                _rstConfirmTimer -= dt;
-                if (_rstConfirmTimer <= 0f)
+                _newConfirmTimer -= dt;
+                if (_newConfirmTimer <= 0f)
                 {
-                    _rstConfirmTimer = 0f;
-                    RefreshTopBar();
+                    _newConfirmTimer = 0f;
+                    needTopBarRefresh = true;
+                }
+            }
+
+            if (_delConfirmTimer > 0f)
+            {
+                _delConfirmTimer -= dt;
+                if (_delConfirmTimer <= 0f)
+                {
+                    _delConfirmTimer = 0f;
+                    needTopBarRefresh = true;
+                }
+            }
+
+            if (_impConfirmTimer > 0f)
+            {
+                _impConfirmTimer -= dt;
+                if (_impConfirmTimer <= 0f)
+                {
+                    _impConfirmTimer = 0f;
+                    needTopBarRefresh = true;
+                }
+            }
+
+            if (_switchConfirmTimer > 0f)
+            {
+                _switchConfirmTimer -= dt;
+                if (_switchConfirmTimer <= 0f)
+                {
+                    _switchConfirmTimer = 0f;
+                    _pendingSwitchDelta = 0;
                 }
             }
 
@@ -297,6 +352,9 @@ namespace Phosphor94
                 if (_exitConfirmTimer <= 0f)
                     _exitConfirmTimer = 0f;
             }
+
+            if (needTopBarRefresh)
+                RefreshTopBar();
         }
 
         private void HandleKeyboard(Keyboard kb, float dt)
@@ -306,7 +364,17 @@ namespace Phosphor94
 
             if (ctrl && kb.sKey.wasPressedThisFrame)
             {
-                SaveAllSectors();
+                SaveCurrentMap();
+                return;
+            }
+            if (ctrl && kb.cKey.wasPressedThisFrame)
+            {
+                CopyShareCode();
+                return;
+            }
+            if (ctrl && kb.vKey.wasPressedThisFrame)
+            {
+                ImportShareCodeClicked();
                 return;
             }
             if (ctrl && kb.zKey.wasPressedThisFrame)
@@ -333,12 +401,12 @@ namespace Phosphor94
             }
             if (kb.leftBracketKey.wasPressedThisFrame)
             {
-                SwitchSector(-1);
+                SwitchCustomMap(-1);
                 return;
             }
             if (kb.rightBracketKey.wasPressedThisFrame)
             {
-                SwitchSector(1);
+                SwitchCustomMap(1);
                 return;
             }
             if (kb.rKey.wasPressedThisFrame && !ctrl)
@@ -675,21 +743,25 @@ namespace Phosphor94
             RefreshStatusBar();
         }
 
-        private void LoadSectorIntoEditor(int index, bool fitCamera)
+        private void LoadCustomMapIntoEditor(CustomMapEntry entry, bool fitCamera)
         {
             FinishActiveStroke();
-            _sectorIndex = Mathf.Clamp(index, 0, Mathf.Max(0, SectorRepository.SectorCount - 1));
-            SectorDefinition def = SectorRepository.GetSector(_sectorIndex);
-            _codeName = def.CodeName ?? $"SECTOR_{_sectorIndex + 1:00}";
-            _displayTitle = def.DisplayTitle ?? _codeName;
-            _archetypeTag = def.ArchetypeTag ?? "CUSTOM";
-            _theme = def.Theme;
+            if (entry == null)
+            {
+                LoadNewBlankDraft(fitCamera);
+                return;
+            }
+
+            _currentMapId = string.IsNullOrEmpty(entry.Id) ? null : entry.Id;
+            _mapName = CustomMapRepository.SanitizeName(entry.Name, CustomMapRepository.PeekNextDefaultName());
+            _theme = CustomMapRepository.SanitizeTheme(entry.Theme);
+            _isDirty = false;
 
             _undoStack.Clear();
             _redoStack.Clear();
-            _rstConfirmTimer = 0f;
+            ResetConfirmTimers();
 
-            ApplyRowsToGrid(def.Rows);
+            ApplyRowsToGrid(CustomMapRepository.SanitizeRows(entry.Rows));
             RebuildGridVisuals();
             _parallax?.ApplyTheme(_theme);
             RecomputeStats();
@@ -702,13 +774,24 @@ namespace Phosphor94
             UpdateCursorVisual();
         }
 
-        private void CommitCurrentSectorToRepository()
+        private void LoadNewBlankDraft(bool fitCamera)
         {
-            if (_grid == null) return;
-            SectorRepository.SetSector(_sectorIndex, BuildDraftDefinition());
+            CustomMapEntry draft = CustomMapRepository.CreateBlankDraft(SectorTheme.PhosphorGreen);
+            LoadCustomMapIntoEditor(draft, fitCamera);
         }
 
-        private SectorDefinition BuildDraftDefinition()
+        private CustomMapEntry BuildCurrentEntry()
+        {
+            return new CustomMapEntry
+            {
+                Id = _currentMapId,
+                Name = CustomMapRepository.SanitizeName(_mapName, CustomMapRepository.PeekNextDefaultName()),
+                Theme = CustomMapRepository.SanitizeTheme(_theme),
+                Rows = BuildGridRows()
+            };
+        }
+
+        private string[] BuildGridRows()
         {
             string[] rows = new string[_height];
             char[] buf = new char[_width];
@@ -718,7 +801,12 @@ namespace Phosphor94
                     buf[c] = _grid[r, c];
                 rows[r] = new string(buf);
             }
-            return new SectorDefinition(_codeName, _displayTitle, _archetypeTag, _theme, rows);
+            return rows;
+        }
+
+        private SectorDefinition BuildDraftDefinition()
+        {
+            return BuildCurrentEntry().ToSectorDefinition();
         }
 
         private void ApplyRowsToGrid(string[] rows)
@@ -742,24 +830,75 @@ namespace Phosphor94
                 string row = (rows != null && r < rows.Length && rows[r] != null) ? rows[r] : string.Empty;
                 for (int c = 0; c < _width; c++)
                 {
-                    _grid[r, c] = c < row.Length ? row[c] : '.';
+                    char ch = c < row.Length ? row[c] : '.';
+                    _grid[r, c] = CustomMapRepository.IsValidTileChar(ch) ? ch : '.';
                 }
             }
         }
 
-        private void SwitchSector(int delta)
+        private void SwitchCustomMap(int delta)
         {
             FinishActiveStroke();
-            int count = SectorRepository.SectorCount;
-            if (count <= 0) return;
+            int count = CustomMapRepository.MapCount;
+            if (count <= 0)
+            {
+                RetroAudioManager.Instance?.PlayLocked();
+                ShowToast("暂无已保存地图 // 请先点击保存", RetroPalette.AmberAccent, 1.4f);
+                return;
+            }
 
-            CommitCurrentSectorToRepository();
-            int next = (_sectorIndex + delta + count) % count;
-            if (next == _sectorIndex) return;
+            int currentIdx = CustomMapRepository.FindIndexById(_currentMapId);
+            if (count == 1 && currentIdx == 0)
+            {
+                RetroAudioManager.Instance?.PlayUiClick();
+                ShowToast("仅有一张已保存地图", RetroPalette.PhosphorMain, 1.0f);
+                return;
+            }
 
+            if (_isDirty && (_switchConfirmTimer <= 0f || _pendingSwitchDelta != delta))
+            {
+                _switchConfirmTimer = 3.0f;
+                _pendingSwitchDelta = delta;
+                _newConfirmTimer = 0f;
+                _delConfirmTimer = 0f;
+                _impConfirmTimer = 0f;
+                RetroAudioManager.Instance?.PlayUiClick();
+                RefreshTopBar();
+                ShowToast("有未保存修改! 再次点击</>切换或^S保存", RetroPalette.AmberBright, 2.8f);
+                return;
+            }
+
+            int nextIdx;
+            if (currentIdx < 0)
+                nextIdx = delta >= 0 ? 0 : count - 1;
+            else
+                nextIdx = (currentIdx + delta + count) % count;
+
+            CustomMapEntry next = CustomMapRepository.GetMap(nextIdx);
             RetroAudioManager.Instance?.PlayUiClick();
-            LoadSectorIntoEditor(next, fitCamera: true);
-            ShowToast($"LOADED S{next + 1:00} // {GetShortName(_codeName)}", RetroPalette.PhosphorMain, 1.1f);
+            LoadCustomMapIntoEditor(next, fitCamera: true);
+            ShowToast($"已加载 {nextIdx + 1}/{count} {next.Name}", RetroPalette.PhosphorMain, 1.2f);
+        }
+
+        private void NewMapClicked()
+        {
+            FinishActiveStroke();
+            if (_isDirty && _newConfirmTimer <= 0f)
+            {
+                _newConfirmTimer = 3.0f;
+                _delConfirmTimer = 0f;
+                _impConfirmTimer = 0f;
+                _switchConfirmTimer = 0f;
+                RetroAudioManager.Instance?.PlayUiClick();
+                RefreshTopBar();
+                ShowToast("有未保存修改! 再次点击新建或^S保存", RetroPalette.AmberBright, 2.8f);
+                return;
+            }
+
+            ResetConfirmTimers();
+            LoadNewBlankDraft(fitCamera: true);
+            RetroAudioManager.Instance?.PlayUiClick();
+            ShowToast($"新建草稿 {_mapName}", RetroPalette.AmberBright, 1.4f);
         }
 
         private void CycleTheme()
@@ -775,7 +914,7 @@ namespace Phosphor94
             _parallax?.ApplyTheme(_theme);
             RetroAudioManager.Instance?.PlayUiClick();
             RefreshTopBar();
-            ShowToast($"THEME -> {GetThemeLabel(_theme)}", GetThemeColor(_theme), 1.0f);
+            ShowToast($"主题 -> {GetThemeLabel(_theme)}", GetThemeColor(_theme), 1.0f);
         }
 
         private void ResizeGrid(int newW, int newH)
@@ -785,7 +924,7 @@ namespace Phosphor94
             newH = Mathf.Clamp(newH, MinHeight, MaxHeight);
             if (newW == _width && newH == _height)
             {
-                ShowToast($"SIZE LIMIT ({MinWidth}-{MaxWidth} x {MinHeight}-{MaxHeight})", RetroPalette.AmberAccent, 1.1f);
+                ShowToast($"已达尺寸限制 ({MinWidth}-{MaxWidth} x {MinHeight}-{MaxHeight})", RetroPalette.AmberAccent, 1.1f);
                 return;
             }
 
@@ -835,13 +974,13 @@ namespace Phosphor94
             RefreshTopBar();
             RefreshStatusBar();
             if (_statSpawns == 0 && _statExits == 0)
-                ShowToast($"RESIZED {_width}x{_height} // MISSING [S] & [E]", RetroPalette.AmberBright, 2.4f);
+                ShowToast($"已调整 {_width}x{_height} // 缺少 [S]出生点 与 [E]终点", RetroPalette.AmberBright, 2.4f);
             else if (_statSpawns == 0)
-                ShowToast($"RESIZED {_width}x{_height} // MISSING [S] SPAWN", RetroPalette.AmberBright, 2.4f);
+                ShowToast($"已调整 {_width}x{_height} // 缺少 [S]出生点", RetroPalette.AmberBright, 2.4f);
             else if (_statExits == 0)
-                ShowToast($"RESIZED {_width}x{_height} // MISSING [E] EXIT", RetroPalette.AmberBright, 2.4f);
+                ShowToast($"已调整 {_width}x{_height} // 缺少 [E]终点", RetroPalette.AmberBright, 2.4f);
             else
-                ShowToast($"RESIZED TO {_width}x{_height}", RetroPalette.PhosphorBright, 1.0f);
+                ShowToast($"尺寸已调整为 {_width}x{_height}", RetroPalette.PhosphorBright, 1.0f);
         }
 
         private void SealBorderWalls()
@@ -865,13 +1004,13 @@ namespace Phosphor94
             RefreshTopBar();
             RefreshStatusBar();
             if (_statSpawns == 0 && _statExits == 0)
-                ShowToast("BORDER SEALED // RE-PLACE [S] & [E]!", RetroPalette.AmberBright, 2.4f);
+                ShowToast("边框已封边 // 请重新放置 [S] 与 [E]!", RetroPalette.AmberBright, 2.4f);
             else if (_statSpawns == 0)
-                ShowToast("BORDER SEALED // RE-PLACE [S] SPAWN!", RetroPalette.AmberBright, 2.4f);
+                ShowToast("边框已封边 // 请重新放置 [S]出生点!", RetroPalette.AmberBright, 2.4f);
             else if (_statExits == 0)
-                ShowToast("BORDER SEALED // RE-PLACE [E] EXIT!", RetroPalette.AmberBright, 2.4f);
+                ShowToast("边框已封边 // 请重新放置 [E]终点!", RetroPalette.AmberBright, 2.4f);
             else
-                ShowToast("OUTER # BORDER SEALED", RetroPalette.PhosphorBright, 1.2f);
+                ShowToast("已封住外圈边框墙", RetroPalette.PhosphorBright, 1.2f);
         }
 
         private void ClearInterior()
@@ -897,64 +1036,135 @@ namespace Phosphor94
             RetroAudioManager.Instance?.PlayUiClick();
             RefreshTopBar();
             RefreshStatusBar();
-            ShowToast("CLEARED INTERIOR (KEPT # S E)", RetroPalette.AmberBright, 1.4f);
+            ShowToast("已清空内部 (保留边框、出生点、终点)", RetroPalette.AmberBright, 1.4f);
         }
 
-        private void ResetSectorClicked()
+        private void DeleteMapClicked()
         {
             FinishActiveStroke();
-            if (_rstConfirmTimer <= 0f)
+            if (_delConfirmTimer <= 0f)
             {
-                _rstConfirmTimer = 3.0f;
+                _delConfirmTimer = 3.0f;
+                _newConfirmTimer = 0f;
+                _impConfirmTimer = 0f;
+                _switchConfirmTimer = 0f;
                 RetroAudioManager.Instance?.PlayUiClick();
                 RefreshTopBar();
-                ShowToast("CLICK RST AGAIN TO RESTORE DEFAULT", RetroPalette.CrimsonHazard, 2.8f);
+                ShowToast("再次点击删除以确认移除地图", RetroPalette.CrimsonHazard, 2.8f);
                 return;
             }
 
-            _rstConfirmTimer = 0f;
-            PushUndoSnapshot();
-            SectorDefinition def = SectorRepository.ResetSectorToDefault(_sectorIndex);
-            _codeName = def.CodeName;
-            _displayTitle = def.DisplayTitle;
-            _archetypeTag = def.ArchetypeTag;
-            _theme = def.Theme;
-            ApplyRowsToGrid(def.Rows);
-            MarkCurrentDirty();
-            RebuildGridVisuals();
-            _parallax?.ApplyTheme(_theme);
-            RecomputeStats();
-            FitCameraToGrid();
-            RetroAudioManager.Instance?.PlayUiClick();
-            RefreshTopBar();
-            RefreshStatusBar();
-            ShowToast($"RESTORED DEFAULT S{_sectorIndex + 1:00} (UNSAVED)", RetroPalette.AmberBright, 1.8f);
+            ResetConfirmTimers();
+            if (!string.IsNullOrEmpty(_currentMapId))
+            {
+                int prevIdx = CustomMapRepository.FindIndexById(_currentMapId);
+                string deletedName = _mapName;
+                bool ok = CustomMapRepository.DeleteByIdAndSave(_currentMapId);
+                if (!ok)
+                {
+                    RetroAudioManager.Instance?.PlayLocked();
+                    RefreshTopBar();
+                    ShowToast("删除失败! 请查看控制台", RetroPalette.CrimsonHazard, 2.4f);
+                    return;
+                }
+
+                int remaining = CustomMapRepository.MapCount;
+                if (remaining > 0)
+                {
+                    int targetIdx = Mathf.Clamp(prevIdx, 0, remaining - 1);
+                    LoadCustomMapIntoEditor(CustomMapRepository.GetMap(targetIdx), fitCamera: true);
+                }
+                else
+                {
+                    LoadNewBlankDraft(fitCamera: true);
+                }
+                RetroAudioManager.Instance?.PlayUiClick();
+                ShowToast($"已删除 {deletedName}", RetroPalette.AmberBright, 1.8f);
+            }
+            else
+            {
+                int remaining = CustomMapRepository.MapCount;
+                if (remaining > 0)
+                    LoadCustomMapIntoEditor(CustomMapRepository.GetMap(remaining - 1), fitCamera: true);
+                else
+                    LoadNewBlankDraft(fitCamera: true);
+                RetroAudioManager.Instance?.PlayUiClick();
+                ShowToast("草稿已丢弃", RetroPalette.AmberBright, 1.4f);
+            }
         }
 
-        private void CopySectorJson()
-        {
-            string json = SectorRepository.ExportSectorJson(BuildDraftDefinition());
-            GUIUtility.systemCopyBuffer = json;
-            RetroAudioManager.Instance?.PlayUiClick();
-            ShowToast($"COPIED S{_sectorIndex + 1:00} JSON TO CLIPBOARD", RetroPalette.PhosphorBright, 1.6f);
-        }
-
-        private void SaveAllSectors()
+        private void CopyShareCode()
         {
             FinishActiveStroke();
-            CommitCurrentSectorToRepository();
-            if (SectorRepository.SaveAll(out string savedPath))
+            string code = MapShareCode.Encode(BuildCurrentEntry());
+            GUIUtility.systemCopyBuffer = code;
+            RetroAudioManager.Instance?.PlayUiClick();
+            ShowToast($"分享码已复制 ({code.Length}字符)", RetroPalette.PhosphorBright, 1.8f);
+        }
+
+        private void ImportShareCodeClicked()
+        {
+            FinishActiveStroke();
+            string clipboard = GUIUtility.systemCopyBuffer;
+            if (!MapShareCode.TryDecode(clipboard, out CustomMapEntry imported, out string error))
             {
-                _dirtySectors.Clear();
-                _exitConfirmTimer = 0f;
-                RetroAudioManager.Instance?.PlayCheckpoint();
+                _impConfirmTimer = 0f;
                 RefreshTopBar();
-                ShowToast($"SAVED ALL -> {System.IO.Path.GetFileName(savedPath)}", RetroPalette.PhosphorBright, 2.2f);
+                RetroAudioManager.Instance?.PlayLocked();
+                ShowToast(error ?? "无效的分享码", RetroPalette.CrimsonHazard, 2.2f);
+                return;
+            }
+
+            if (_isDirty && _impConfirmTimer <= 0f)
+            {
+                _impConfirmTimer = 3.0f;
+                _newConfirmTimer = 0f;
+                _delConfirmTimer = 0f;
+                _switchConfirmTimer = 0f;
+                RetroAudioManager.Instance?.PlayUiClick();
+                RefreshTopBar();
+                ShowToast("有未保存修改! 再次点击导入或先保存", RetroPalette.AmberBright, 2.8f);
+                return;
+            }
+
+            ResetConfirmTimers();
+            if (CustomMapRepository.UpsertAndSave(imported, out int savedIdx, out _))
+            {
+                CustomMapEntry saved = CustomMapRepository.GetMap(savedIdx);
+                LoadCustomMapIntoEditor(saved, fitCamera: true);
+                RetroAudioManager.Instance?.PlayCheckpoint();
+                ShowToast($"已导入 {saved.Name} 并保存!", RetroPalette.PhosphorBright, 2.2f);
             }
             else
             {
                 RetroAudioManager.Instance?.PlayLocked();
-                ShowToast("SAVE FAILED! CHECK CONSOLE", RetroPalette.CrimsonHazard, 2.5f);
+                RefreshTopBar();
+                ShowToast("导入保存失败!", RetroPalette.CrimsonHazard, 2.4f);
+            }
+        }
+
+        private void SaveCurrentMap()
+        {
+            FinishActiveStroke();
+            CustomMapEntry entry = BuildCurrentEntry();
+            if (CustomMapRepository.UpsertAndSave(entry, out int savedIdx, out _))
+            {
+                CustomMapEntry saved = CustomMapRepository.GetMap(savedIdx);
+                if (saved != null)
+                {
+                    _currentMapId = saved.Id;
+                    _mapName = saved.Name;
+                }
+                _isDirty = false;
+                ResetConfirmTimers();
+                RetroAudioManager.Instance?.PlayCheckpoint();
+                RefreshTopBar();
+                ShowToast($"已保存 {_mapName} ({savedIdx + 1}/{CustomMapRepository.MapCount})", RetroPalette.PhosphorBright, 2.2f);
+            }
+            else
+            {
+                RetroAudioManager.Instance?.PlayLocked();
+                ShowToast("保存失败! 请查看控制台", RetroPalette.CrimsonHazard, 2.5f);
             }
         }
 
@@ -964,30 +1174,29 @@ namespace Phosphor94
             if (_gameManager == null)
             {
                 RetroAudioManager.Instance?.PlayLocked();
-                ShowToast("GAME MANAGER MISSING", RetroPalette.CrimsonHazard, 2.0f);
+                ShowToast("未找到游戏管理器", RetroPalette.CrimsonHazard, 2.0f);
                 return;
             }
             RecomputeStats();
             if (_statSpawns != 1)
             {
                 RetroAudioManager.Instance?.PlayLocked();
-                ShowToast("NEED EXACTLY 1 [S] SPAWN", RetroPalette.CrimsonHazard, 2.0f);
+                ShowToast("需要且仅能有 1 个 [S]出生点", RetroPalette.CrimsonHazard, 2.0f);
                 return;
             }
             if (_statExits <= 0)
             {
                 RetroAudioManager.Instance?.PlayLocked();
-                ShowToast("NEED AT LEAST 1 [E] EXIT", RetroPalette.CrimsonHazard, 2.0f);
+                ShowToast("至少需要 1 个 [E]终点门", RetroPalette.CrimsonHazard, 2.0f);
                 return;
             }
             if (_statBosses > 1)
             {
                 RetroAudioManager.Instance?.PlayLocked();
-                ShowToast("AT MOST 1 [@] BOSS ALLOWED", RetroPalette.CrimsonHazard, 2.0f);
+                ShowToast("最多允许放置 1 个 [@]主机警卫", RetroPalette.CrimsonHazard, 2.0f);
                 return;
             }
 
-            CommitCurrentSectorToRepository();
             SectorDefinition draft = BuildDraftDefinition();
             _isInPlaytest = true;
             _isOpen = false;
@@ -1001,27 +1210,21 @@ namespace Phosphor94
             if (_editorUiRoot != null) _editorUiRoot.SetActive(false);
             if (_editorWorldRoot != null) _editorWorldRoot.gameObject.SetActive(false);
 
-            _gameManager.StartEditorPlaytest(draft, _sectorIndex);
+            _gameManager.StartEditorPlaytest(draft);
         }
 
         private void TryExitToMenu()
         {
             FinishActiveStroke();
-            if (_dirtySectors.Count > 0 && _exitConfirmTimer <= 0f)
+            if (_isDirty && _exitConfirmTimer <= 0f)
             {
                 _exitConfirmTimer = 3.0f;
                 RetroAudioManager.Instance?.PlayUiClick();
-                ShowToast("UNSAVED! PRESS ESC/MENU AGAIN OR SAVE", RetroPalette.AmberBright, 2.8f);
+                ShowToast("有未保存修改! 再次按ESC/菜单退出或保存", RetroPalette.AmberBright, 2.8f);
                 return;
             }
 
-            if (_dirtySectors.Count > 0)
-            {
-                SectorRepository.ReloadFromDisk();
-                _dirtySectors.Clear();
-            }
-
-            _exitConfirmTimer = 0f;
+            ResetConfirmTimers();
             _isOpen = false;
             _isInPlaytest = false;
             _hasHoverCell = false;
@@ -1046,7 +1249,7 @@ namespace Phosphor94
             FinishActiveStroke();
             if (_undoStack.Count == 0)
             {
-                ShowToast("NOTHING TO UNDO", RetroPalette.AmberAccent, 0.9f);
+                ShowToast("无可撤销操作", RetroPalette.AmberAccent, 0.9f);
                 return;
             }
             _redoStack.Add(CaptureSnapshot());
@@ -1054,7 +1257,7 @@ namespace Phosphor94
             _undoStack.RemoveAt(_undoStack.Count - 1);
             RestoreSnapshot(snap);
             RetroAudioManager.Instance?.PlayUiClick();
-            ShowToast("UNDO", RetroPalette.PhosphorMain, 0.7f);
+            ShowToast("已撤销", RetroPalette.PhosphorMain, 0.7f);
         }
 
         private void Redo()
@@ -1062,7 +1265,7 @@ namespace Phosphor94
             FinishActiveStroke();
             if (_redoStack.Count == 0)
             {
-                ShowToast("NOTHING TO REDO", RetroPalette.AmberAccent, 0.9f);
+                ShowToast("无可重做操作", RetroPalette.AmberAccent, 0.9f);
                 return;
             }
             _undoStack.Add(CaptureSnapshot());
@@ -1070,7 +1273,7 @@ namespace Phosphor94
             _redoStack.RemoveAt(_redoStack.Count - 1);
             RestoreSnapshot(snap);
             RetroAudioManager.Instance?.PlayUiClick();
-            ShowToast("REDO", RetroPalette.PhosphorMain, 0.7f);
+            ShowToast("已重做", RetroPalette.PhosphorMain, 0.7f);
         }
 
         private EditorSnapshot CaptureSnapshot()
@@ -1114,7 +1317,7 @@ namespace Phosphor94
 
         private void MarkCurrentDirty()
         {
-            _dirtySectors.Add(_sectorIndex);
+            _isDirty = true;
         }
 
         private void RecomputeStats()
@@ -1175,7 +1378,7 @@ namespace Phosphor94
             RefreshStatusBar();
 
             if (showMessage)
-                ShowToast($"PICKED [{ch}] {GetTileName(ch)}", RetroPalette.AmberBright, 1.0f);
+                ShowToast($"已吸取 [{ch}] {GetTileName(ch)}", RetroPalette.AmberBright, 1.0f);
         }
 
         private int FindSlotForChar(char ch)
@@ -1221,13 +1424,13 @@ namespace Phosphor94
 
             if (next == _activeBrush)
             {
-                ShowToast($"[{_activeBrush}] {GetTileName(_activeBrush)} (NO ROT)", RetroPalette.PhosphorMain, 0.9f);
+                ShowToast($"[{_activeBrush}] {GetTileName(_activeBrush)} (不可旋转)", RetroPalette.PhosphorMain, 0.9f);
                 return;
             }
 
             SelectBrushChar(next, showMessage: false);
             RetroAudioManager.Instance?.PlayUiClick();
-            ShowToast($"BRUSH -> [{next}] {GetTileName(next)}", RetroPalette.AmberBright, 0.95f);
+            ShowToast($"画刷 -> [{next}] {GetTileName(next)}", RetroPalette.AmberBright, 0.95f);
         }
 
         // --- WORLD VISUALS ---
@@ -1479,11 +1682,11 @@ namespace Phosphor94
             AddHorizontalLine(topBar.transform, "TopBottomRule", 0f, RetroPalette.PhosphorMain);
 
             // Row 1 (y=-3, height=20)
-            CreateButton(topBar.transform, "PrevSector", "<", 6f, -3f, 28f, 20f,
-                RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, () => SwitchSector(-1), out _, out _);
+            CreateButton(topBar.transform, "PrevMap", "<", 6f, -3f, 24f, 20f,
+                RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, () => SwitchCustomMap(-1), out _, out _);
 
-            GameObject titleBox = CreateUi("SectorTitleBox", topBar.transform);
-            SetTopLeft(titleBox.GetComponent<RectTransform>(), 38f, -3f, 272f, 20f);
+            GameObject titleBox = CreateUi("MapTitleBox", topBar.transform);
+            SetTopLeft(titleBox.GetComponent<RectTransform>(), 34f, -3f, 240f, 20f);
             Image titleBorder = titleBox.AddComponent<Image>();
             titleBorder.sprite = _whiteSquare;
             titleBorder.color = RetroPalette.PhosphorDark;
@@ -1494,62 +1697,56 @@ namespace Phosphor94
             titleFillImg.sprite = _whiteSquare;
             titleFillImg.color = RetroPalette.ScreenBg;
             titleFillImg.raycastTarget = false;
-            _sectorTitleText = CreateText("SectorTitle", titleFill.transform, "S01 BOOT_SECTOR", 8, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
-            StretchInset(_sectorTitleText.rectTransform, 0f);
+            _mapTitleText = CreateText("MapTitle", titleFill.transform, "新建 自定义_01", 12, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
+            StretchInset(_mapTitleText.rectTransform, 0f);
 
-            CreateButton(topBar.transform, "NextSector", ">", 314f, -3f, 28f, 20f,
-                RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, () => SwitchSector(1), out _, out _);
+            CreateButton(topBar.transform, "NextMap", ">", 278f, -3f, 24f, 20f,
+                RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, () => SwitchCustomMap(1), out _, out _);
 
-            CreateButton(topBar.transform, "ThemeBtn", "THM:GRN", 348f, -3f, 86f, 20f,
+            CreateButton(topBar.transform, "NewBtn", "新建", 308f, -3f, 48f, 20f,
+                RetroPalette.AmberAccent, RetroPalette.AmberBright, NewMapClicked, out _newBtnBorder, out _newBtnText);
+
+            CreateButton(topBar.transform, "ThemeBtn", "主题:绿幕", 362f, -3f, 76f, 20f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, CycleTheme, out _, out _themeBtnText);
 
-            CreateButton(topBar.transform, "SaveBtn", "SAVE", 440f, -3f, 84f, 20f,
-                RetroPalette.PhosphorMain, RetroPalette.PhosphorBright, SaveAllSectors, out _saveBtnBorder, out _saveBtnText);
+            CreateButton(topBar.transform, "SaveBtn", "保存", 444f, -3f, 78f, 20f,
+                RetroPalette.PhosphorMain, RetroPalette.PhosphorBright, SaveCurrentMap, out _saveBtnBorder, out _saveBtnText);
 
-            CreateButton(topBar.transform, "TestBtn", "TEST", 530f, -3f, 84f, 20f,
+            CreateButton(topBar.transform, "PlayBtn", "游玩", 528f, -3f, 88f, 20f,
                 RetroPalette.AmberAccent, RetroPalette.AmberBright, LaunchPlaytest, out _, out _);
 
-            CreateButton(topBar.transform, "MenuBtn", "MENU", 620f, -3f, 84f, 20f,
+            CreateButton(topBar.transform, "MenuBtn", "菜单", 622f, -3f, 84f, 20f,
                 RetroPalette.PhosphorDark, RetroPalette.AmberAccent, TryExitToMenu, out _, out _);
 
-            // Row 2 (y=-25, height=18, centered 666px wide -> start x=23)
-            float x = 23f;
-            CreateButton(topBar.transform, "WMinus", "W-", x, -25f, 28f, 18f,
+            // Row 2 (y=-25, height=18)
+            CreateButton(topBar.transform, "WMinus", "宽-", 12f, -25f, 26f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorMain, () => ResizeGrid(_width - 2, _height), out _, out _);
-            x += 31f;
-            _widthText = CreateReadoutChip(topBar.transform, "WidthVal", x, -25f, 52f, 18f, "W:50");
-            x += 55f;
-            CreateButton(topBar.transform, "WPlus", "W+", x, -25f, 28f, 18f,
+            _widthText = CreateReadoutChip(topBar.transform, "WidthVal", 40f, -25f, 50f, 18f, "宽:48");
+            CreateButton(topBar.transform, "WPlus", "宽+", 92f, -25f, 26f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorMain, () => ResizeGrid(_width + 2, _height), out _, out _);
-            x += 40f;
 
-            CreateButton(topBar.transform, "HMinus", "H-", x, -25f, 28f, 18f,
+            CreateButton(topBar.transform, "HMinus", "高-", 128f, -25f, 26f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorMain, () => ResizeGrid(_width, _height - 1), out _, out _);
-            x += 31f;
-            _heightText = CreateReadoutChip(topBar.transform, "HeightVal", x, -25f, 52f, 18f, "H:16");
-            x += 55f;
-            CreateButton(topBar.transform, "HPlus", "H+", x, -25f, 28f, 18f,
+            _heightText = CreateReadoutChip(topBar.transform, "HeightVal", 156f, -25f, 50f, 18f, "高:16");
+            CreateButton(topBar.transform, "HPlus", "高+", 208f, -25f, 26f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorMain, () => ResizeGrid(_width, _height + 1), out _, out _);
-            x += 42f;
 
-            CreateButton(topBar.transform, "UndoBtn", "UNDO", x, -25f, 64f, 18f,
+            CreateButton(topBar.transform, "UndoBtn", "撤销", 246f, -25f, 54f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, Undo, out _, out _undoBtnText);
-            x += 70f;
-            CreateButton(topBar.transform, "RedoBtn", "REDO", x, -25f, 64f, 18f,
+            CreateButton(topBar.transform, "RedoBtn", "重做", 306f, -25f, 54f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, Redo, out _, out _redoBtnText);
-            x += 76f;
 
-            CreateButton(topBar.transform, "BdrBtn", "BDR", x, -25f, 62f, 18f,
+            CreateButton(topBar.transform, "BdrBtn", "封边", 372f, -25f, 50f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.PhosphorMain, SealBorderWalls, out _, out _);
-            x += 68f;
-            CreateButton(topBar.transform, "ClrBtn", "CLR", x, -25f, 62f, 18f,
+            CreateButton(topBar.transform, "ClrBtn", "清空", 428f, -25f, 50f, 18f,
                 RetroPalette.PhosphorDark, RetroPalette.AmberAccent, ClearInterior, out _, out _);
-            x += 68f;
-            CreateButton(topBar.transform, "RstBtn", "RST", x, -25f, 62f, 18f,
-                RetroPalette.PhosphorDark, RetroPalette.CrimsonHazard, ResetSectorClicked, out _rstBtnBorder, out _rstBtnText);
-            x += 68f;
-            CreateButton(topBar.transform, "CpyBtn", "CPY", x, -25f, 62f, 18f,
-                RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, CopySectorJson, out _, out _);
+            CreateButton(topBar.transform, "DelBtn", "删除", 484f, -25f, 56f, 18f,
+                RetroPalette.PhosphorDark, RetroPalette.CrimsonHazard, DeleteMapClicked, out _delBtnBorder, out _delBtnText);
+
+            CreateButton(topBar.transform, "ShareBtn", "分享码", 552f, -25f, 72f, 18f,
+                RetroPalette.PhosphorDark, RetroPalette.PhosphorBright, CopyShareCode, out _, out _);
+            CreateButton(topBar.transform, "ImpBtn", "导入", 630f, -25f, 70f, 18f,
+                RetroPalette.AmberAccent, RetroPalette.AmberBright, ImportShareCodeClicked, out _impBtnBorder, out _impBtnText);
 
             // BOTTOM PALETTE & STATUS BAR (712 x 54)
             GameObject bottomBar = CreateUi("BottomPaletteBar", root);
@@ -1574,25 +1771,25 @@ namespace Phosphor94
             nsRt.anchoredPosition = new Vector2(0f, -1f);
             nsRt.sizeDelta = new Vector2(0f, 17f);
 
-            _brushStatusText = CreateText("BrushStatus", _normalStatusGroup.transform, "[#] SOLID", 8, RetroPalette.AmberBright, TextAnchor.MiddleLeft);
+            _brushStatusText = CreateText("BrushStatus", _normalStatusGroup.transform, "[#] 实心砖", 12, RetroPalette.AmberBright, TextAnchor.MiddleLeft);
             _brushStatusText.rectTransform.anchorMin = new Vector2(0f, 0f);
-            _brushStatusText.rectTransform.anchorMax = new Vector2(0.34f, 1f);
+            _brushStatusText.rectTransform.anchorMax = new Vector2(0.38f, 1f);
             _brushStatusText.rectTransform.offsetMin = new Vector2(8f, 0f);
             _brushStatusText.rectTransform.offsetMax = Vector2.zero;
 
-            _coordStatusText = CreateText("CoordStatus", _normalStatusGroup.transform, "(X:-- Y:--)", 8, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
-            _coordStatusText.rectTransform.anchorMin = new Vector2(0.34f, 0f);
-            _coordStatusText.rectTransform.anchorMax = new Vector2(0.56f, 1f);
+            _coordStatusText = CreateText("CoordStatus", _normalStatusGroup.transform, "(X:-- Y:--)", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            _coordStatusText.rectTransform.anchorMin = new Vector2(0.38f, 0f);
+            _coordStatusText.rectTransform.anchorMax = new Vector2(0.55f, 1f);
             _coordStatusText.rectTransform.offsetMin = Vector2.zero;
             _coordStatusText.rectTransform.offsetMax = Vector2.zero;
 
-            _statsStatusText = CreateText("StatsStatus", _normalStatusGroup.transform, "S:1 E:1 *:0  R:ROT TAB:TEST", 8, RetroPalette.PhosphorBright, TextAnchor.MiddleRight);
-            _statsStatusText.rectTransform.anchorMin = new Vector2(0.56f, 0f);
+            _statsStatusText = CreateText("StatsStatus", _normalStatusGroup.transform, "起:1 终:1 星:0 R:旋转 TAB:游玩", 12, RetroPalette.PhosphorBright, TextAnchor.MiddleRight);
+            _statsStatusText.rectTransform.anchorMin = new Vector2(0.55f, 0f);
             _statsStatusText.rectTransform.anchorMax = new Vector2(1f, 1f);
             _statsStatusText.rectTransform.offsetMin = Vector2.zero;
             _statsStatusText.rectTransform.offsetMax = new Vector2(-8f, 0f);
 
-            _toastText = CreateText("ToastText", bottomBar.transform, "", 8, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
+            _toastText = CreateText("ToastText", bottomBar.transform, "", 12, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             RectTransform ttRt = _toastText.rectTransform;
             ttRt.anchorMin = new Vector2(0f, 1f);
             ttRt.anchorMax = new Vector2(1f, 1f);
@@ -1666,7 +1863,7 @@ namespace Phosphor94
 
                 if (entry.IsRotateAction)
                 {
-                    Text rotTxt = CreateText("RotLbl", innerGo.transform, "R", 8, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
+                    Text rotTxt = CreateText("RotLbl", innerGo.transform, "转", 12, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
                     StretchInset(rotTxt.rectTransform, 0f);
                     ui.ActionText = rotTxt;
                 }
@@ -1764,38 +1961,51 @@ namespace Phosphor94
         {
             if (!_uiBuilt) return;
 
-            bool currentDirty = _dirtySectors.Contains(_sectorIndex);
-            bool anyDirty = _dirtySectors.Count > 0;
-            string shortName = GetShortName(_codeName);
-            if (_sectorTitleText != null)
+            int savedIdx = CustomMapRepository.FindIndexById(_currentMapId);
+            int total = CustomMapRepository.MapCount;
+            string dirtyMark = _isDirty ? "*" : "";
+            if (_mapTitleText != null)
             {
-                _sectorTitleText.text = $"S{_sectorIndex + 1:00} {shortName}{(currentDirty ? "*" : "")}";
-                _sectorTitleText.color = currentDirty ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
+                if (savedIdx >= 0 && total > 0)
+                    _mapTitleText.text = $"{savedIdx + 1}/{total} {_mapName}{dirtyMark}";
+                else
+                    _mapTitleText.text = $"新建 {_mapName}{dirtyMark}";
+                _mapTitleText.color = _isDirty ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
             }
+
+            if (_newBtnText != null)
+                _newBtnText.text = _newConfirmTimer > 0f ? "新建?" : "新建";
+            if (_newBtnBorder != null)
+                _newBtnBorder.color = _newConfirmTimer > 0f ? RetroPalette.CrimsonHazard : RetroPalette.AmberAccent;
 
             if (_themeBtnText != null)
             {
-                _themeBtnText.text = $"THM:{GetThemeLabel(_theme)}";
+                _themeBtnText.text = $"主题:{GetThemeLabel(_theme)}";
                 _themeBtnText.color = GetThemeColor(_theme);
             }
 
             if (_saveBtnBorder != null)
-                _saveBtnBorder.color = anyDirty ? RetroPalette.AmberBright : RetroPalette.PhosphorMain;
+                _saveBtnBorder.color = _isDirty ? RetroPalette.AmberBright : RetroPalette.PhosphorMain;
             if (_saveBtnText != null)
-                _saveBtnText.color = anyDirty ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
+                _saveBtnText.color = _isDirty ? RetroPalette.AmberBright : RetroPalette.PhosphorBright;
 
-            if (_widthText != null) _widthText.text = $"W:{_width}";
-            if (_heightText != null) _heightText.text = $"H:{_height}";
+            if (_widthText != null) _widthText.text = $"宽:{_width}";
+            if (_heightText != null) _heightText.text = $"高:{_height}";
 
             if (_undoBtnText != null)
                 _undoBtnText.color = _undoStack.Count > 0 ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark;
             if (_redoBtnText != null)
                 _redoBtnText.color = _redoStack.Count > 0 ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark;
 
-            if (_rstBtnText != null)
-                _rstBtnText.text = _rstConfirmTimer > 0f ? "RST?" : "RST";
-            if (_rstBtnBorder != null)
-                _rstBtnBorder.color = _rstConfirmTimer > 0f ? RetroPalette.CrimsonHazard : RetroPalette.PhosphorDark;
+            if (_delBtnText != null)
+                _delBtnText.text = _delConfirmTimer > 0f ? "删除?" : "删除";
+            if (_delBtnBorder != null)
+                _delBtnBorder.color = _delConfirmTimer > 0f ? RetroPalette.CrimsonHazard : RetroPalette.PhosphorDark;
+
+            if (_impBtnText != null)
+                _impBtnText.text = _impConfirmTimer > 0f ? "导入?" : "导入";
+            if (_impBtnBorder != null)
+                _impBtnBorder.color = _impConfirmTimer > 0f ? RetroPalette.CrimsonHazard : RetroPalette.AmberAccent;
         }
 
         private void RefreshStatusBar()
@@ -1808,7 +2018,7 @@ namespace Phosphor94
                 {
                     PaletteSlotUI hovered = _paletteSlots[_hoveredSlotIndex];
                     if (hovered.IsRotateAction)
-                        _brushStatusText.text = "[R] ROTATE BRUSH";
+                        _brushStatusText.text = "[R] 旋转画刷";
                     else
                         _brushStatusText.text = $"[{hovered.CurrentChar}] {GetTileName(hovered.CurrentChar)}";
                 }
@@ -1829,7 +2039,7 @@ namespace Phosphor94
             {
                 bool spawnOk = _statSpawns == 1;
                 bool exitOk = _statExits >= 1;
-                _statsStatusText.text = $"S:{_statSpawns} E:{_statExits} *:{_statStars}  R:ROT TAB:TEST";
+                _statsStatusText.text = $"起:{_statSpawns} 终:{_statExits} 星:{_statStars} R:旋转 TAB:游玩";
                 _statsStatusText.color = (spawnOk && exitOk) ? RetroPalette.PhosphorMain : RetroPalette.AmberAccent;
             }
         }
@@ -1891,7 +2101,7 @@ namespace Phosphor94
             bImg.sprite = _whiteSquare;
             bImg.color = RetroPalette.ScreenBg;
             bImg.raycastTarget = false;
-            Text t = CreateText(name, box.transform, initial, 8, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
+            Text t = CreateText(name, box.transform, initial, 12, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
             StretchInset(t.rectTransform, 0f);
             return t;
         }
@@ -1937,7 +2147,7 @@ namespace Phosphor94
             btn.colors = cb;
             btn.onClick.AddListener(() => onClick?.Invoke());
 
-            labelText = CreateText("Label", go.transform, label, 8, textColor, TextAnchor.MiddleCenter);
+            labelText = CreateText("Label", go.transform, label, 12, textColor, TextAnchor.MiddleCenter);
             StretchInset(labelText.rectTransform, 0f);
         }
 
@@ -1965,23 +2175,13 @@ namespace Phosphor94
                 SetLayerRecursive(child.gameObject, layer);
         }
 
-        private static string GetShortName(string code)
-        {
-            if (!string.IsNullOrEmpty(code) && code.Length > 3 &&
-                char.IsDigit(code[0]) && char.IsDigit(code[1]) && code[2] == '_')
-            {
-                return code.Substring(3);
-            }
-            return code ?? "SECTOR";
-        }
-
         private static string GetThemeLabel(SectorTheme theme)
         {
             return theme switch
             {
-                SectorTheme.AmberTerminal => "AMB",
-                SectorTheme.CrimsonAlert => "RED",
-                _ => "GRN"
+                SectorTheme.AmberTerminal => "琥珀",
+                SectorTheme.CrimsonAlert => "警报",
+                _ => "绿幕"
             };
         }
 
@@ -1999,38 +2199,38 @@ namespace Phosphor94
         {
             return ch switch
             {
-                '.' => "ERASE",
-                '#' => "SOLID",
-                '-' => "ONE-WAY",
-                'M' => "MOVE-H",
-                'V' => "MOVE-V",
-                'C' => "CRUMBLE",
-                'B' => "BOUNCE",
-                'D' => "DASH NODE",
-                '^' => "SPIKE UP",
-                'v' => "SPIKE DN",
-                '<' => "SPIKE LT",
-                '>' => "SPIKE RT",
-                'Z' => "LASER V-A",
-                'z' => "LASER V-B",
-                'H' => "LASER H-A",
-                'h' => "LASER H-B",
-                'L' => "TURRET L",
-                'R' => "TURRET R",
-                'U' => "TURRET U",
-                'N' => "TURRET D",
-                'O' => "SAW-H",
-                'I' => "SAW-V",
-                'G' => "DOOR CH0",
-                'X' => "DOOR CH1",
-                'P' => "SW CH0",
-                'Q' => "SW CH1",
-                '*' => "STAR",
-                'S' => "SPAWN",
-                '@' => "BOSS",
-                'K' => "CHECKPT",
-                'E' => "EXIT",
-                _ => "UNKNOWN"
+                '.' => "橡皮擦",
+                '#' => "实心砖",
+                '-' => "单向板",
+                'M' => "水平移动台",
+                'V' => "垂直升降台",
+                'C' => "碎裂平台",
+                'B' => "弹跳垫",
+                'D' => "冲刺晶核",
+                '^' => "尖刺↑",
+                'v' => "尖刺↓",
+                '<' => "尖刺←",
+                '>' => "尖刺→",
+                'Z' => "竖激光A",
+                'z' => "竖激光B",
+                'H' => "横激光A",
+                'h' => "横激光B",
+                'L' => "左炮塔",
+                'R' => "右炮塔",
+                'U' => "上炮塔",
+                'N' => "下炮塔",
+                'O' => "横电锯",
+                'I' => "竖电锯",
+                'G' => "闸门0",
+                'X' => "闸门1",
+                'P' => "开关0",
+                'Q' => "开关1",
+                '*' => "星星",
+                'S' => "出生点",
+                '@' => "主机警卫",
+                'K' => "检查点",
+                'E' => "终点门",
+                _ => "未知"
             };
         }
     }

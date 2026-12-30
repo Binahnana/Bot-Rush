@@ -20,14 +20,12 @@ namespace Phosphor94
 
         public static int PendingStartSector { get; set; } = 0;
         public static bool LaunchInEditorMode { get; set; } = false;
-        public static int PendingEditorSector { get; set; } = 0;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             PendingStartSector = 0;
             LaunchInEditorMode = false;
-            PendingEditorSector = 0;
         }
 
         public static int TotalSectors => SectorBuilder.TotalSectors;
@@ -168,7 +166,6 @@ namespace Phosphor94
             }
             PendingStartSector = 0;
             LaunchInEditorMode = false;
-            PendingEditorSector = 0;
             PlayerPrefs.Save();
         }
     }

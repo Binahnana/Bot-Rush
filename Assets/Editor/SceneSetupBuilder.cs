@@ -62,7 +62,11 @@ namespace Phosphor94.Editor
 
         private static SharedSceneRig BuildSharedRig(string keyHintNote, bool includeCameraRig, bool includeParallax)
         {
-            Font dosFont = AssetDatabase.LoadAssetAtPath<Font>(RetroAssetGenerator.FontAssetPath);
+            Font dosFont = AssetDatabase.LoadAssetAtPath<Font>(RetroAssetGenerator.CjkFontAssetPath);
+            if (dosFont == null)
+                dosFont = AssetDatabase.LoadAssetAtPath<Font>(RetroAssetGenerator.FontAssetPath);
+            if (dosFont != null && dosFont.material != null && dosFont.material.mainTexture != null)
+                dosFont.material.mainTexture.filterMode = FilterMode.Point;
             RenderTexture crtRt = AssetDatabase.LoadAssetAtPath<RenderTexture>(RetroAssetGenerator.RenderTexPath);
             Material crtMat = AssetDatabase.LoadAssetAtPath<Material>(RetroAssetGenerator.CrtMatPath);
             Sprite bezelSprite = AssetDatabase.LoadAssetAtPath<Sprite>(RetroAssetGenerator.BezelPath);
@@ -168,8 +172,8 @@ namespace Phosphor94.Editor
                 "MonitorBadgeText",
                 bezelCanvasGo.transform,
                 dosFont,
-                "BOT RUSH",
-                16,
+                "比特冲刺",
+                24,
                 RetroPalette.BezelLight,
                 TextAnchor.MiddleCenter);
             RectTransform badgeRt = badgeText.rectTransform;
@@ -188,7 +192,7 @@ namespace Phosphor94.Editor
                 TextAnchor.MiddleCenter);
             noteText.horizontalOverflow = HorizontalWrapMode.Overflow;
             noteText.verticalOverflow = VerticalWrapMode.Overflow;
-            noteText.lineSpacing = 1.15f;
+            noteText.lineSpacing = 1.05f;
             RectTransform noteRt = noteText.rectTransform;
             noteRt.anchorMin = noteRt.anchorMax = new Vector2(0.5f, 0.5f);
             noteRt.anchoredPosition = new Vector2(960f - 960f, 49f - 540f);
@@ -228,7 +232,7 @@ namespace Phosphor94.Editor
             Navigation degNav = degaussBtn.navigation;
             degNav.mode = Navigation.Mode.None;
             degaussBtn.navigation = degNav;
-            Text degLabel = CreateText("Label", degaussGo.transform, dosFont, "DG", 16, RetroPalette.BezelRecess, TextAnchor.MiddleCenter);
+            Text degLabel = CreateText("Label", degaussGo.transform, dosFont, "消磁", 24, RetroPalette.BezelRecess, TextAnchor.MiddleCenter);
             StretchFull(degLabel.rectTransform);
 
             SetLayerRecursive(bezelCanvasGo, LayerMonitorFrame);
@@ -291,7 +295,7 @@ namespace Phosphor94.Editor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             SharedSceneRig rig = BuildSharedRig(
-                "A/D:MOVE  SPACE:JUMP S+SPC:DROP\nW/S+SHIFT/K:8-DASH  ESC:BACK",
+                "A/D:移动  空格:跳跃  S+空格:下落\nW/S+SHIFT/K:八向冲刺  ESC:返回",
                 includeCameraRig: false,
                 includeParallax: true);
 
@@ -318,7 +322,7 @@ namespace Phosphor94.Editor
             tbRt.anchorMax = new Vector2(1f, 0.5f);
             tbRt.pivot = new Vector2(0.5f, 0.5f);
             tbRt.anchoredPosition = new Vector2(0f, 92f);
-            tbRt.sizeDelta = new Vector2(0f, 118f);
+            tbRt.sizeDelta = new Vector2(0f, 96f);
             Image tbImg = titleBand.AddComponent<Image>();
             tbImg.sprite = whiteSq;
             tbImg.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0.82f);
@@ -331,36 +335,31 @@ namespace Phosphor94.Editor
             GameObject mascotGo = CreateUiObject("MascotImage", mainMenuPanel.transform);
             RectTransform mascotRt = mascotGo.GetComponent<RectTransform>();
             mascotRt.anchorMin = mascotRt.anchorMax = new Vector2(0.5f, 0.5f);
-            mascotRt.anchoredPosition = new Vector2(-184f, 108f);
+            mascotRt.anchoredPosition = new Vector2(-184f, 92f);
             mascotRt.sizeDelta = new Vector2(48f, 48f);
             Image mascotImg = mascotGo.AddComponent<Image>();
             mascotImg.sprite = mascotIdle0;
             mascotImg.preserveAspect = true;
             mascotImg.raycastTarget = false;
 
-            Text titleShadow = CreateText("TitleShadow", mainMenuPanel.transform, dosFont, "BOT RUSH", 32, RetroPalette.PhosphorDark, TextAnchor.MiddleCenter);
+            Text titleShadow = CreateText("TitleShadow", mainMenuPanel.transform, dosFont, "比特冲刺", 36, RetroPalette.PhosphorDark, TextAnchor.MiddleCenter);
             titleShadow.rectTransform.anchorMin = titleShadow.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            titleShadow.rectTransform.anchoredPosition = new Vector2(4f, 106f);
+            titleShadow.rectTransform.anchoredPosition = new Vector2(4f, 90f);
             titleShadow.rectTransform.sizeDelta = new Vector2(360f, 52f);
 
-            Text titleMain = CreateText("TitleMain", mainMenuPanel.transform, dosFont, "BOT RUSH", 32, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
+            Text titleMain = CreateText("TitleMain", mainMenuPanel.transform, dosFont, "比特冲刺", 36, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
             titleMain.rectTransform.anchorMin = titleMain.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            titleMain.rectTransform.anchoredPosition = new Vector2(0f, 110f);
+            titleMain.rectTransform.anchoredPosition = new Vector2(0f, 94f);
             titleMain.rectTransform.sizeDelta = new Vector2(360f, 52f);
 
-            Text subtitle = CreateText("Subtitle", mainMenuPanel.transform, dosFont, "90S CRT TERMINAL RUNNER", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
-            subtitle.rectTransform.anchorMin = subtitle.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            subtitle.rectTransform.anchoredPosition = new Vector2(0f, 56f);
-            subtitle.rectTransform.sizeDelta = new Vector2(520f, 26f);
-
             // 4 Core Buttons
-            Button startBtn = CreateBorderedMenuButton("StartButton", mainMenuPanel.transform, dosFont, whiteSq, "START GAME", new Vector2(0f, 2f), 300f, 36f, RetroPalette.PhosphorMain, RetroPalette.PhosphorBright);
-            Button editorBtn = CreateBorderedMenuButton("EditorButton", mainMenuPanel.transform, dosFont, whiteSq, "MAP EDITOR", new Vector2(0f, -40f), 300f, 36f, RetroPalette.AmberAccent, RetroPalette.AmberBright);
-            Button settingsBtn = CreateBorderedMenuButton("SettingsButton", mainMenuPanel.transform, dosFont, whiteSq, "SETTINGS", new Vector2(0f, -82f), 300f, 36f, RetroPalette.PhosphorDark, RetroPalette.PhosphorBright);
-            Button quitBtn = CreateBorderedMenuButton("QuitButton", mainMenuPanel.transform, dosFont, whiteSq, "QUIT GAME", new Vector2(0f, -124f), 300f, 36f, RetroPalette.PhosphorDark, RetroPalette.AmberAccent);
+            Button startBtn = CreateBorderedMenuButton("StartButton", mainMenuPanel.transform, dosFont, whiteSq, "开始游戏", new Vector2(0f, 2f), 300f, 36f, RetroPalette.PhosphorMain, RetroPalette.PhosphorBright);
+            Button editorBtn = CreateBorderedMenuButton("EditorButton", mainMenuPanel.transform, dosFont, whiteSq, "地图编辑器", new Vector2(0f, -40f), 300f, 36f, RetroPalette.AmberAccent, RetroPalette.AmberBright);
+            Button settingsBtn = CreateBorderedMenuButton("SettingsButton", mainMenuPanel.transform, dosFont, whiteSq, "系统设置", new Vector2(0f, -82f), 300f, 36f, RetroPalette.PhosphorDark, RetroPalette.PhosphorBright);
+            Button quitBtn = CreateBorderedMenuButton("QuitButton", mainMenuPanel.transform, dosFont, whiteSq, "退出游戏", new Vector2(0f, -124f), 300f, 36f, RetroPalette.PhosphorDark, RetroPalette.AmberAccent);
 
             // Bottom progress footer
-            Text progressFooter = CreateText("ProgressFooterText", mainMenuPanel.transform, dosFont, "CLR:0/8  *0/24  BEST:--:--.--", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text progressFooter = CreateText("ProgressFooterText", mainMenuPanel.transform, dosFont, "通关:0/8  星:0/24  最佳:--:--.--", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             progressFooter.rectTransform.anchorMin = progressFooter.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             progressFooter.rectTransform.anchoredPosition = new Vector2(0f, -172f);
             progressFooter.rectTransform.sizeDelta = new Vector2(640f, 28f);
@@ -374,7 +373,7 @@ namespace Phosphor94.Editor
 
             GameObject levelBox = CreateBorderedBox("LevelSelectWindow", levelPanel.transform, whiteSq, 640f, 344f);
 
-            Text levelHeader = CreateText("LevelSelectHeaderText", levelBox.transform, dosFont, "SELECT SECTOR [1/8] P1/2", 16, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
+            Text levelHeader = CreateText("LevelSelectHeaderText", levelBox.transform, dosFont, "选择关卡 [1/8] 第1/2页", 12, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             levelHeader.rectTransform.anchorMin = levelHeader.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             levelHeader.rectTransform.anchoredPosition = new Vector2(0f, 132f);
             levelHeader.rectTransform.sizeDelta = new Vector2(580f, 28f);
@@ -387,14 +386,14 @@ namespace Phosphor94.Editor
                 rows[i] = CreateLevelRow($"LevelRow_{i + 1}", levelBox.transform, dosFont, whiteSq, i, rowYs[i], 42f, playIcon, lockIcon, starEmptyIcon);
             }
 
-            Text levelFeedback = CreateText("LevelFeedbackText", levelBox.transform, dosFont, "PG 1/2  A/D:PAGE  CLICK SECTOR", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text levelFeedback = CreateText("LevelFeedbackText", levelBox.transform, dosFont, "第 1/2 页  W/S:选择  空格:开始  A/D:翻页", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             levelFeedback.rectTransform.anchorMin = levelFeedback.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             levelFeedback.rectTransform.anchoredPosition = new Vector2(0f, -96f);
             levelFeedback.rectTransform.sizeDelta = new Vector2(580f, 24f);
 
-            Button prevPageBtn = CreateMenuButton("PrevPageButton", levelBox.transform, dosFont, whiteSq, "< PREV", new Vector2(-190f, -132f), 132f, 32f);
-            Button levelBackBtn = CreateMenuButton("LevelBackButton", levelBox.transform, dosFont, whiteSq, "BACK", new Vector2(0f, -132f), 140f, 32f);
-            Button nextPageBtn = CreateMenuButton("NextPageButton", levelBox.transform, dosFont, whiteSq, "NEXT >", new Vector2(190f, -132f), 132f, 32f);
+            Button prevPageBtn = CreateMenuButton("PrevPageButton", levelBox.transform, dosFont, whiteSq, "< 上一页", new Vector2(-190f, -132f), 132f, 32f);
+            Button levelBackBtn = CreateMenuButton("LevelBackButton", levelBox.transform, dosFont, whiteSq, "返回", new Vector2(0f, -132f), 140f, 32f);
+            Button nextPageBtn = CreateMenuButton("NextPageButton", levelBox.transform, dosFont, whiteSq, "下一页 >", new Vector2(190f, -132f), 132f, 32f);
             levelPanel.SetActive(false);
 
             // --- SETTINGS PANEL ---
@@ -406,23 +405,23 @@ namespace Phosphor94.Editor
 
             GameObject settingsBox = CreateBorderedBox("SettingsWindow", settingsPanel.transform, whiteSq, 580f, 344f);
 
-            Text settingsHeader = CreateText("SettingsHeader", settingsBox.transform, dosFont, "== SYSTEM SETTINGS ==", 16, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
+            Text settingsHeader = CreateText("SettingsHeader", settingsBox.transform, dosFont, "== 系统设置 ==", 12, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             settingsHeader.rectTransform.anchorMin = settingsHeader.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             settingsHeader.rectTransform.anchoredPosition = new Vector2(0f, 132f);
             settingsHeader.rectTransform.sizeDelta = new Vector2(460f, 28f);
 
-            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", settingsBox.transform, dosFont, whiteSq, "MUSIC", new Vector2(0f, 84f), 460f, out Text musicValText);
-            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", settingsBox.transform, dosFont, whiteSq, "SFX", new Vector2(0f, 42f), 460f, out Text sfxValText);
+            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", settingsBox.transform, dosFont, whiteSq, "音乐", new Vector2(0f, 84f), 460f, out Text musicValText);
+            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", settingsBox.transform, dosFont, whiteSq, "音效", new Vector2(0f, 42f), 460f, out Text sfxValText);
 
-            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", settingsBox.transform, dosFont, whiteSq, "CRT FX: ON", new Vector2(-132f, -10f), 244f, 36f, out Text crtToggleLbl);
-            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", settingsBox.transform, dosFont, whiteSq, "SHAKE: ON", new Vector2(132f, -10f), 244f, 36f, out Text shakeToggleLbl);
+            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", settingsBox.transform, dosFont, whiteSq, "CRT特效: 开", new Vector2(-132f, -10f), 244f, 36f, out Text crtToggleLbl);
+            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", settingsBox.transform, dosFont, whiteSq, "屏幕震动: 开", new Vector2(132f, -10f), 244f, 36f, out Text shakeToggleLbl);
 
-            Button unlockAllBtn = CreateMenuButton("UnlockAllButton", settingsBox.transform, dosFont, whiteSq, "UNLOCK ALL", new Vector2(-132f, -66f), 244f, 36f, out Text unlockAllLbl);
+            Button unlockAllBtn = CreateMenuButton("UnlockAllButton", settingsBox.transform, dosFont, whiteSq, "解锁全部关卡", new Vector2(-132f, -66f), 244f, 36f, out Text unlockAllLbl);
             unlockAllLbl.color = RetroPalette.PhosphorMain;
-            Button resetBtn = CreateMenuButton("ResetProgressButton", settingsBox.transform, dosFont, whiteSq, "RESET PROGRESS", new Vector2(132f, -66f), 244f, 36f, out Text resetLbl);
+            Button resetBtn = CreateMenuButton("ResetProgressButton", settingsBox.transform, dosFont, whiteSq, "重置游戏进度", new Vector2(132f, -66f), 244f, 36f, out Text resetLbl);
             resetLbl.color = RetroPalette.AmberAccent;
 
-            Button settingsBackBtn = CreateMenuButton("SettingsBackButton", settingsBox.transform, dosFont, whiteSq, "BACK", new Vector2(0f, -124f), 200f, 36f);
+            Button settingsBackBtn = CreateMenuButton("SettingsBackButton", settingsBox.transform, dosFont, whiteSq, "返回", new Vector2(0f, -124f), 200f, 36f);
             settingsPanel.SetActive(false);
 
             // --- LEVEL EDITOR PANEL (built procedurally by LevelEditorController) ---
@@ -518,7 +517,7 @@ namespace Phosphor94.Editor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             SharedSceneRig rig = BuildSharedRig(
-                "A/D:MOVE  SPACE:JUMP S+SPC:DROP\nW/S+SHIFT/K:8-DASH  R:TRY  ESC",
+                "A/D:移动  空格:跳跃  S+空格:下落\nW/S+SHIFT/K:八向冲刺  R:重试  ESC:暂停",
                 includeCameraRig: true,
                 includeParallax: false);
 
@@ -543,7 +542,7 @@ namespace Phosphor94.Editor
 
             AddHorizontalRule(hudPanel.transform, "HudBottomLine", 0f, RetroPalette.PhosphorDark, whiteSq);
 
-            Text hudSector = CreateText("HudSectorText", hudPanel.transform, dosFont, "S01/08", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleLeft);
+            Text hudSector = CreateText("HudSectorText", hudPanel.transform, dosFont, "第01/08关", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleLeft);
             hudSector.rectTransform.anchorMin = new Vector2(0.00f, 0f);
             hudSector.rectTransform.anchorMax = new Vector2(0.17f, 1f);
             hudSector.rectTransform.offsetMin = new Vector2(8f, 0f);
@@ -567,19 +566,19 @@ namespace Phosphor94.Editor
             hudStarIcon.color = RetroPalette.AmberAccent;
             hudStarIcon.raycastTarget = false;
 
-            Text hudStarText = CreateText("HudStarText", hudStarGroup.transform, dosFont, "0/3", 16, RetroPalette.AmberAccent, TextAnchor.MiddleLeft);
+            Text hudStarText = CreateText("HudStarText", hudStarGroup.transform, dosFont, "0/3", 12, RetroPalette.AmberAccent, TextAnchor.MiddleLeft);
             hudStarText.rectTransform.anchorMin = new Vector2(0f, 0f);
             hudStarText.rectTransform.anchorMax = new Vector2(1f, 1f);
             hudStarText.rectTransform.offsetMin = new Vector2(24f, 0f);
             hudStarText.rectTransform.offsetMax = Vector2.zero;
 
-            Text hudTime = CreateText("HudTimeText", hudPanel.transform, dosFont, "00:00.00", 16, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
+            Text hudTime = CreateText("HudTimeText", hudPanel.transform, dosFont, "00:00.00", 12, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
             hudTime.rectTransform.anchorMin = new Vector2(0.31f, 0f);
             hudTime.rectTransform.anchorMax = new Vector2(0.52f, 1f);
             hudTime.rectTransform.offsetMin = Vector2.zero;
             hudTime.rectTransform.offsetMax = Vector2.zero;
 
-            Text hudStatus = CreateText("HudStatusText", hudPanel.transform, dosFont, "ERR:000 D:OK", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleRight);
+            Text hudStatus = CreateText("HudStatusText", hudPanel.transform, dosFont, "失误:000 冲刺:就绪", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleRight);
             hudStatus.rectTransform.anchorMin = new Vector2(0.52f, 0f);
             hudStatus.rectTransform.anchorMax = new Vector2(0.86f, 1f);
             hudStatus.rectTransform.offsetMin = Vector2.zero;
@@ -629,7 +628,7 @@ namespace Phosphor94.Editor
             gearImg.color = RetroPalette.PhosphorBright;
             gearImg.raycastTarget = false;
 
-            Text hsLabel = CreateText("Label", hudSetGo.transform, dosFont, "SET", 16, RetroPalette.PhosphorBright, TextAnchor.MiddleLeft);
+            Text hsLabel = CreateText("Label", hudSetGo.transform, dosFont, "设置", 12, RetroPalette.PhosphorBright, TextAnchor.MiddleLeft);
             hsLabel.rectTransform.anchorMin = new Vector2(0f, 0f);
             hsLabel.rectTransform.anchorMax = new Vector2(1f, 1f);
             hsLabel.rectTransform.offsetMin = new Vector2(27f, 0f);
@@ -657,7 +656,7 @@ namespace Phosphor94.Editor
             banBg.color = RetroPalette.PanelBackdrop;
             banBg.raycastTarget = false;
 
-            Text banText = CreateText("BannerText", banInner.transform, dosFont, "SECTOR 01 // BOOT_SECTOR", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text banText = CreateText("BannerText", banInner.transform, dosFont, "第01关 // 引导扇区", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             StretchFull(banText.rectTransform);
             bannerRoot.SetActive(false);
 
@@ -669,27 +668,27 @@ namespace Phosphor94.Editor
             pauseMask.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0.74f);
 
             GameObject pauseBox = CreateBorderedBox("PauseWindow", pausePanel.transform, whiteSq, 560f, 392f);
-            Text pauseHeader = CreateText("PauseHeader", pauseBox.transform, dosFont, "== SETTINGS // PAUSED ==", 16, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
+            Text pauseHeader = CreateText("PauseHeader", pauseBox.transform, dosFont, "== 系统设置 // 已暂停 ==", 12, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             pauseHeader.rectTransform.anchorMin = pauseHeader.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             pauseHeader.rectTransform.anchoredPosition = new Vector2(0f, 162f);
             pauseHeader.rectTransform.sizeDelta = new Vector2(460f, 28f);
 
-            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", pauseBox.transform, dosFont, whiteSq, "MUSIC", new Vector2(0f, 122f), 420f, out Text musicValText);
-            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", pauseBox.transform, dosFont, whiteSq, "SFX", new Vector2(0f, 84f), 420f, out Text sfxValText);
+            CrtSlider musicSlider = CreateLabeledCrtSlider("MusicSlider", pauseBox.transform, dosFont, whiteSq, "音乐", new Vector2(0f, 122f), 420f, out Text musicValText);
+            CrtSlider sfxSlider = CreateLabeledCrtSlider("SfxSlider", pauseBox.transform, dosFont, whiteSq, "音效", new Vector2(0f, 84f), 420f, out Text sfxValText);
 
-            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", pauseBox.transform, dosFont, whiteSq, "CRT FX: ON", new Vector2(-108f, 38f), 204f, 34f, out Text crtToggleLbl);
-            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", pauseBox.transform, dosFont, whiteSq, "SHAKE: ON", new Vector2(108f, 38f), 204f, 34f, out Text shakeToggleLbl);
+            Button crtToggleBtn = CreateMenuButton("CrtToggleButton", pauseBox.transform, dosFont, whiteSq, "CRT特效: 开", new Vector2(-108f, 38f), 204f, 34f, out Text crtToggleLbl);
+            Button shakeToggleBtn = CreateMenuButton("ShakeToggleButton", pauseBox.transform, dosFont, whiteSq, "屏幕震动: 开", new Vector2(108f, 38f), 204f, 34f, out Text shakeToggleLbl);
 
-            Button resumeBtn = CreateMenuButton("ResumeButton", pauseBox.transform, dosFont, whiteSq, "RESUME", new Vector2(0f, -12f), 300f, 34f);
-            Button restartBtn = CreateMenuButton("RestartSectorButton", pauseBox.transform, dosFont, whiteSq, "RESTART SECTOR", new Vector2(0f, -52f), 300f, 34f);
-            Button pauseTitleBtn = CreateMenuButton("PauseTitleButton", pauseBox.transform, dosFont, whiteSq, "MAIN MENU", new Vector2(0f, -92f), 300f, 34f);
+            Button resumeBtn = CreateMenuButton("ResumeButton", pauseBox.transform, dosFont, whiteSq, "继续游戏", new Vector2(0f, -12f), 300f, 34f);
+            Button restartBtn = CreateMenuButton("RestartSectorButton", pauseBox.transform, dosFont, whiteSq, "重玩本关", new Vector2(0f, -52f), 300f, 34f);
+            Button pauseTitleBtn = CreateMenuButton("PauseTitleButton", pauseBox.transform, dosFont, whiteSq, "返回主菜单", new Vector2(0f, -92f), 300f, 34f);
 
             Text pauseControlsHelp = CreateText(
                 "PauseControlsHelp",
                 pauseBox.transform,
                 dosFont,
-                "A/D:MOVE  W/S:AIM DASH  SHIFT/K\nSPACE:JUMP  S+SPC:DROP  R:RETRY",
-                16,
+                "A/D:移动  W/S:冲刺方向  SHIFT/K:冲刺\n空格:跳跃  S+空格:下落  R:重试本关",
+                12,
                 RetroPalette.PhosphorMain,
                 TextAnchor.MiddleCenter);
             pauseControlsHelp.lineSpacing = 1.15f;
@@ -706,28 +705,28 @@ namespace Phosphor94.Editor
             endedMask.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0.80f);
 
             GameObject endedBox = CreateBorderedBox("EndedWindow", endedPanel.transform, whiteSq, 560f, 336f);
-            Text endedHeader = CreateText("EndedHeader", endedBox.transform, dosFont, "=== EXECUTION COMPLETE ===", 16, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
+            Text endedHeader = CreateText("EndedHeader", endedBox.transform, dosFont, "=== 全程执行完成 ===", 12, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
             endedHeader.rectTransform.anchorMin = endedHeader.rectTransform.anchorMax = new Vector2(0.5f, 1f);
             endedHeader.rectTransform.anchoredPosition = new Vector2(0f, -36f);
             endedHeader.rectTransform.sizeDelta = new Vector2(510f, 30f);
 
-            Text endedStats = CreateText("EndedStatsText", endedBox.transform, dosFont, "TIME    : 00:00.00\nSTARS   : 0/24\nCRASHES : 000", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text endedStats = CreateText("EndedStatsText", endedBox.transform, dosFont, "用时 : 00:00.00\n星星 : 0/24\n失误 : 000", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             endedStats.rectTransform.anchorMin = endedStats.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             endedStats.rectTransform.anchoredPosition = new Vector2(0f, 52f);
             endedStats.rectTransform.sizeDelta = new Vector2(460f, 76f);
 
-            Text endedBest = CreateText("EndedBestText", endedBox.transform, dosFont, "BEST    : 00:00.00", 16, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
+            Text endedBest = CreateText("EndedBestText", endedBox.transform, dosFont, "最佳 : 00:00.00", 12, RetroPalette.PhosphorMain, TextAnchor.MiddleCenter);
             endedBest.rectTransform.anchorMin = endedBest.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             endedBest.rectTransform.anchoredPosition = new Vector2(0f, -14f);
             endedBest.rectTransform.sizeDelta = new Vector2(510f, 28f);
 
-            Text endedRank = CreateText("EndedRankText", endedBox.transform, dosFont, "RANK: S", 24, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
+            Text endedRank = CreateText("EndedRankText", endedBox.transform, dosFont, "评级: S", 24, RetroPalette.AmberBright, TextAnchor.MiddleCenter);
             endedRank.rectTransform.anchorMin = endedRank.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             endedRank.rectTransform.anchoredPosition = new Vector2(0f, -52f);
             endedRank.rectTransform.sizeDelta = new Vector2(510f, 36f);
 
-            Button playAgainBtn = CreateMenuButton("PlayAgainButton", endedBox.transform, dosFont, whiteSq, "[SPC] RETRY", new Vector2(-134f, -116f), 256f, 36f);
-            Button endedTitleBtn = CreateMenuButton("EndedTitleButton", endedBox.transform, dosFont, whiteSq, "[ESC] MENU", new Vector2(134f, -116f), 256f, 36f);
+            Button playAgainBtn = CreateMenuButton("PlayAgainButton", endedBox.transform, dosFont, whiteSq, "[空格] 再来一次", new Vector2(-134f, -116f), 256f, 36f);
+            Button endedTitleBtn = CreateMenuButton("EndedTitleButton", endedBox.transform, dosFont, whiteSq, "[ESC] 返回菜单", new Vector2(134f, -116f), 256f, 36f);
             endedPanel.SetActive(false);
 
             // --- LEVEL EDITOR PANEL (built procedurally by LevelEditorController) ---
@@ -964,7 +963,7 @@ namespace Phosphor94.Editor
             iconImg.raycastTarget = false;
 
             string titleStr = $"{(index + 1):00} {SectorBuilder.GetStaticSectorShortName(index)}";
-            Text titleTxt = CreateText("TitleText", fillGo.transform, font, titleStr, 16,
+            Text titleTxt = CreateText("TitleText", fillGo.transform, font, titleStr, 24,
                 index == 0 ? RetroPalette.PhosphorBright : RetroPalette.PhosphorDark, TextAnchor.MiddleLeft);
             titleTxt.rectTransform.anchorMin = new Vector2(0f, 0f);
             titleTxt.rectTransform.anchorMax = new Vector2(1f, 1f);
@@ -990,7 +989,7 @@ namespace Phosphor94.Editor
             }
 
             Text statusTxt = CreateText("StatusText", fillGo.transform, font,
-                index == 0 ? "[PLAY]" : "[LOCKED]", 16,
+                index == 0 ? "[可游玩]" : "[未解锁]", 24,
                 index == 0 ? RetroPalette.PhosphorBright : RetroPalette.AmberAccent, TextAnchor.MiddleRight);
             statusTxt.rectTransform.anchorMin = new Vector2(1f, 0f);
             statusTxt.rectTransform.anchorMax = new Vector2(1f, 1f);
@@ -1194,7 +1193,7 @@ namespace Phosphor94.Editor
             cb.fadeDuration = 0.06f;
             btn.colors = cb;
 
-            Text t = CreateText("Label", go.transform, font, label, 16, textCol, TextAnchor.MiddleCenter);
+            Text t = CreateText("Label", go.transform, font, label, 24, textCol, TextAnchor.MiddleCenter);
             StretchFull(t.rectTransform);
             return btn;
         }
@@ -1253,7 +1252,7 @@ namespace Phosphor94.Editor
             cb.fadeDuration = 0.06f;
             btn.colors = cb;
 
-            labelText = CreateText("Label", go.transform, font, label, 16, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
+            labelText = CreateText("Label", go.transform, font, label, 12, RetroPalette.PhosphorBright, TextAnchor.MiddleCenter);
             StretchFull(labelText.rectTransform);
             return btn;
         }
@@ -1274,7 +1273,7 @@ namespace Phosphor94.Editor
             rowRt.anchoredPosition = anchoredPos;
             rowRt.sizeDelta = new Vector2(rowWidth, 30f);
 
-            Text lbl = CreateText("Label", row.transform, font, label, 16, RetroPalette.PhosphorMain, TextAnchor.MiddleLeft);
+            Text lbl = CreateText("Label", row.transform, font, label, 12, RetroPalette.PhosphorMain, TextAnchor.MiddleLeft);
             lbl.rectTransform.anchorMin = new Vector2(0f, 0f);
             lbl.rectTransform.anchorMax = new Vector2(0.24f, 1f);
             lbl.rectTransform.offsetMin = Vector2.zero;
@@ -1317,7 +1316,7 @@ namespace Phosphor94.Editor
             slider.handleRect = hRt;
             slider.targetGraphic = hImg;
 
-            valueText = CreateText("ValueText", row.transform, font, "60%", 16, RetroPalette.AmberAccent, TextAnchor.MiddleRight);
+            valueText = CreateText("ValueText", row.transform, font, "60%", 12, RetroPalette.AmberAccent, TextAnchor.MiddleRight);
             valueText.rectTransform.anchorMin = new Vector2(0.81f, 0f);
             valueText.rectTransform.anchorMax = new Vector2(1f, 1f);
             valueText.rectTransform.offsetMin = Vector2.zero;

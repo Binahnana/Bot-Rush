@@ -56,8 +56,8 @@ namespace Phosphor94
         private int _playtestToggleFrame = -1;
         private bool _editorTestCleared;
 
-        private const string PlayKeyHintText = "A/D:MOVE  SPACE:JUMP S+SPC:DROP\nW/S+SHIFT/K:8-DASH  R:TRY  ESC";
-        private const string PlaytestKeyHintText = "A/D:MOVE  SPACE:JUMP S+SPC:DROP\nW/S+SHIFT/K:8-DASH  R:TRY  TAB/ESC:EDIT";
+        private const string PlayKeyHintText = "A/D:移动  空格:跳跃  S+空格:下落\nW/S+SHIFT/K:八向冲刺  R:重试  ESC:暂停";
+        private const string PlaytestKeyHintText = "A/D:移动  空格:跳跃  S+空格:下落\nW/S+SHIFT/K:八向冲刺  R:重试  TAB/ESC:编辑";
 
         private void Awake()
         {
@@ -87,10 +87,8 @@ namespace Phosphor94
             RetroVfxManager.Instance?.ClearAll();
 
             bool launchEditor = LevelProgressManager.LaunchInEditorMode;
-            int pendingEditorSector = LevelProgressManager.PendingEditorSector;
             int pendingStartSector = LevelProgressManager.PendingStartSector;
             LevelProgressManager.LaunchInEditorMode = false;
-            LevelProgressManager.PendingEditorSector = 0;
             LevelProgressManager.PendingStartSector = 0;
 
             if (launchEditor)
@@ -108,7 +106,7 @@ namespace Phosphor94
                 _player.SetDeadVisual();
                 _ui?.HideAllForEditor();
                 _cameraRig?.ClearCinematicMode(false);
-                _levelEditor?.OpenEditor(pendingEditorSector);
+                _levelEditor?.OpenEditor();
                 _bezel?.SetPowerLedState(GameState.Editing);
                 _bezel?.PlayBootAnimation();
                 RetroAudioManager.Instance?.SetPausedDuck(false);
@@ -117,6 +115,10 @@ namespace Phosphor94
 
             IsEditorPlaytest = false;
             int startSector = Mathf.Clamp(pendingStartSector, 0, Mathf.Max(0, _sectorBuilder.SectorCount - 1));
+            if (!LevelProgressManager.IsSectorUnlocked(startSector))
+            {
+                startSector = Mathf.Max(0, LevelProgressManager.HighestUnlockedSector);
+            }
             CurrentSectorIndex = startSector;
             _runStartSector = startSector;
             _startedFromFirstSector = (startSector == 0);
@@ -157,7 +159,7 @@ namespace Phosphor94
             RetroAudioManager.Instance?.SetPausedDuck(false);
         }
 
-        public void StartEditorPlaytest(SectorDefinition draft, int sectorIndex)
+        public void StartEditorPlaytest(SectorDefinition draft)
         {
             CancelPendingRespawn();
             CancelPendingTransition();
@@ -166,7 +168,7 @@ namespace Phosphor94
             _editorTestCleared = false;
             _playtestToggleFrame = Time.frameCount;
             _editorTestDraft = draft;
-            CurrentSectorIndex = Mathf.Clamp(sectorIndex, 0, Mathf.Max(0, _sectorBuilder.SectorCount - 1));
+            CurrentSectorIndex = 0;
             Time.timeScale = 1f;
             EventSystem.current?.SetSelectedGameObject(null);
             _hitstopActive = false;
@@ -181,7 +183,7 @@ namespace Phosphor94
 
             _cameraRig.SetEditorMode(false);
             _cameraRig.ClearCinematicMode(false);
-            _sectorBuilder.LoadSector(draft, CurrentSectorIndex);
+            _sectorBuilder.LoadSector(draft, 0);
             BeginSectorStarTracking();
             _checkpointPos = _sectorBuilder.SpawnPosition;
             _player.ClearDebugInput();
@@ -197,7 +199,7 @@ namespace Phosphor94
             RetroAudioManager.Instance?.SetPausedDuck(false);
             RetroAudioManager.Instance?.PlayBoot();
             _ui?.ShowHud();
-            _ui?.ShowBanner($"PLAYTEST S{CurrentSectorIndex + 1:00} // TAB OR ESC TO EDIT", RetroPalette.AmberBright, 1.8f);
+            _ui?.ShowBanner($"游玩 {draft.CodeName} // TAB或ESC返回编辑", RetroPalette.AmberBright, 1.8f);
             _bezel?.SetPowerLedState(GameState.Playing);
             _bezel?.SetKeyHintText(PlaytestKeyHintText);
         }
@@ -256,7 +258,15 @@ namespace Phosphor94
                 else
                 {
                     RunTime += Time.deltaTime;
-                    _ui?.UpdateHud(CurrentSectorIndex + 1, _sectorBuilder.SectorCount, SectorStarsCollected, SectorStarsTotal, RunTime, CrashCount, _player.CanDash);
+                    _ui?.UpdateHud(
+                        CurrentSectorIndex + 1,
+                        _sectorBuilder.SectorCount,
+                        SectorStarsCollected,
+                        SectorStarsTotal,
+                        RunTime,
+                        CrashCount,
+                        _player.CanDash,
+                        IsEditorPlaytest ? "自定义" : null);
                 }
             }
 
@@ -465,7 +475,7 @@ namespace Phosphor94
                 _cameraRig.SetLevelBounds(_sectorBuilder.CurrentBounds);
                 _cameraRig.SnapToTarget();
                 _bezel?.SetPowerLedState(GameState.Playing);
-                _ui?.ShowBanner($"RETRY TEST // S{CurrentSectorIndex + 1:00}", RetroPalette.AmberAccent, 1.0f);
+                _ui?.ShowBanner($"重试 // {_editorTestDraft.CodeName}", RetroPalette.AmberAccent, 1.0f);
                 return;
             }
 
@@ -488,7 +498,7 @@ namespace Phosphor94
             _player.SetControlEnabled(true);
             _cameraRig.SnapToTarget();
             _bezel?.SetPowerLedState(GameState.Playing);
-            _ui?.ShowBanner($"RETRY // {_sectorBuilder.GetSectorCode(CurrentSectorIndex)}", RetroPalette.AmberAccent, 1.0f);
+            _ui?.ShowBanner($"重试 // 第{CurrentSectorIndex + 1:00}关 {SectorBuilder.GetStaticSectorShortName(CurrentSectorIndex)}", RetroPalette.AmberAccent, 1.0f);
         }
 
         public void ReturnToTitle()
@@ -557,7 +567,7 @@ namespace Phosphor94
         public void SetCheckpoint(Vector3 pos)
         {
             _checkpointPos = pos;
-            _ui?.ShowBanner("CHECKPOINT SAVED", RetroPalette.AmberAccent, 0.9f);
+            _ui?.ShowBanner("已保存检查点", RetroPalette.AmberAccent, 0.9f);
         }
 
         public bool OnStarCollected(int starIndex, Vector3 pos)
@@ -569,8 +579,8 @@ namespace Phosphor94
             RunStarsCollected++;
 
             string msg = (SectorStarsTotal > 0 && SectorStarsCollected >= SectorStarsTotal)
-                ? $"ALL STARS {SectorStarsCollected}/{SectorStarsTotal}!"
-                : $"STAR {SectorStarsCollected}/{SectorStarsTotal}";
+                ? $"集齐全部星星 {SectorStarsCollected}/{SectorStarsTotal}!"
+                : $"获得星星 {SectorStarsCollected}/{SectorStarsTotal}";
             _ui?.ShowBanner(msg, RetroPalette.AmberBright, 0.95f);
             return true;
         }
@@ -582,7 +592,7 @@ namespace Phosphor94
             if (opened)
             {
                 RetroCameraRig.Instance?.Shake(0.14f, 0.14f);
-                _ui?.ShowBanner($"CH{channel} ACCESS GRANTED // GATE OPEN", RetroPalette.PhosphorBright, 1.0f);
+                _ui?.ShowBanner($"通道{channel}权限已开启 // 闸门打开", RetroPalette.PhosphorBright, 1.0f);
             }
         }
 
@@ -617,7 +627,7 @@ namespace Phosphor94
                 RetroAudioManager.Instance?.PlayDeath();
                 RetroCameraRig.Instance?.Shake(0.32f, 0.28f);
                 _bezel?.TriggerCrashGlitch(0.35f);
-                _ui?.ShowBanner("SEGFAULT! REBOOTING...", RetroPalette.CrimsonHazard, 0.45f);
+                _ui?.ShowBanner("程序崩溃! 正在重启...", RetroPalette.CrimsonHazard, 0.45f);
 
                 float t = 0f;
                 while (t < 0.35f)
@@ -661,7 +671,7 @@ namespace Phosphor94
                 _player.HaltForCutscene(0);
                 _player.SetCutsceneFreeze(true);
                 _ui?.FlashColor(RetroPalette.WithAlpha(RetroPalette.PhosphorBright, 0.42f), 0.28f);
-                _ui?.ShowBanner("TEST CLEAR! [TAB/ESC] EDIT  [R] RETRY", RetroPalette.AmberBright, 4.0f);
+                _ui?.ShowBanner("通关成功! [TAB/ESC]返回编辑  [R]重试", RetroPalette.AmberBright, 4.0f);
                 RetroVfxManager.Instance?.PlaySectorClearBurst(_player.transform.position + Vector3.up * 0.5f);
                 return true;
             }
@@ -693,7 +703,7 @@ namespace Phosphor94
             try
             {
                 _player.SetCutsceneFreeze(true);
-                _ui?.ShowBanner("SECTOR CLEARED! NEXT UNLOCKED", RetroPalette.PhosphorBright, 0.85f);
+                _ui?.ShowBanner("关卡通过! 下一关已解锁", RetroPalette.PhosphorBright, 0.85f);
                 yield return new WaitForSecondsRealtime(0.55f);
 
                 yield return _ui?.FadeRoutine(0f, 1f, 0.22f);
@@ -760,7 +770,7 @@ namespace Phosphor94
                 RetroAudioManager.Instance?.PlayPowerBreaker();
                 _ui?.FlashColor(RetroPalette.WithAlpha(RetroPalette.AmberBright, 0.55f), 0.30f);
                 _cameraRig.Shake(0.22f, 0.18f);
-                _ui?.ShowBanner("BREAKER PULLED // CUTTING POWER", RetroPalette.AmberBright, 1.2f);
+                _ui?.ShowBanner("拉下断路器 // 正在切断电源", RetroPalette.AmberBright, 1.2f);
 
                 boss.BeginPowerDownFraming(exitX);
                 yield return StartCoroutine(boss.MoveToFramingSpotRoutine(0.32f));
@@ -768,12 +778,12 @@ namespace Phosphor94
 
                 RetroAudioManager.Instance?.SetPausedDuck(true);
                 _bezel?.TriggerDegauss();
-                _ui?.ShowBanner("BOSS POWER: 0% // SHUTTING DOWN", RetroPalette.CrimsonHazard, 1.55f);
+                _ui?.ShowBanner("首领电量: 0% // 强制关机中", RetroPalette.CrimsonHazard, 1.55f);
                 yield return StartCoroutine(boss.PlayPowerDownCutsceneRoutine());
 
                 RetroAudioManager.Instance?.PlaySectorClear();
                 _ui?.FlashColor(RetroPalette.WithAlpha(RetroPalette.PhosphorBright, 0.42f), 0.30f);
-                _ui?.ShowBanner("SENTINEL OFFLINE // CORE SECURED", RetroPalette.PhosphorBright, 1.35f);
+                _ui?.ShowBanner("警卫已离线 // 核心已安全", RetroPalette.PhosphorBright, 1.35f);
                 RetroVfxManager.Instance?.PlaySectorClearBurst(boss.transform.position + Vector3.up * 0.4f);
                 yield return new WaitForSecondsRealtime(1.15f);
             }
@@ -789,7 +799,7 @@ namespace Phosphor94
                 _editorTestCleared = true;
                 // Keep player safely frozen in editor playtest so residual hazards cannot kill & revive Boss; press [R] or [TAB/ESC]
                 _cameraRig.ClearCinematicMode(false);
-                _ui?.ShowBanner("TEST CLEAR! [TAB/ESC] EDIT  [R] RETRY", RetroPalette.AmberBright, 4.0f);
+                _ui?.ShowBanner("通关成功! [TAB/ESC]返回编辑  [R]重试", RetroPalette.AmberBright, 4.0f);
             }
             else if (CurrentSectorIndex + 1 < _sectorBuilder.SectorCount)
             {
@@ -809,7 +819,7 @@ namespace Phosphor94
             if (_sectorBuilder == null) return;
             if (_sectorBuilder.ActiveBoss != null)
             {
-                _ui?.ShowBanner($"S{(sectorIndex + 1):00} // BOSS DETECTED // RUN!", RetroPalette.CrimsonHazard, 1.8f);
+                _ui?.ShowBanner($"第{(sectorIndex + 1):00}关 // 检测到主机警卫 // 快逃!", RetroPalette.CrimsonHazard, 1.8f);
                 return;
             }
             Color accent = RetroPalette.PhosphorMain;
@@ -822,7 +832,7 @@ namespace Phosphor94
                     accent = RetroPalette.CrimsonHazard;
                     break;
             }
-            string title = $"S{(sectorIndex + 1):00} // {SectorBuilder.GetStaticSectorShortName(sectorIndex)} [{_sectorBuilder.GetSectorTag(sectorIndex)}]";
+            string title = $"第{(sectorIndex + 1):00}关 // {SectorBuilder.GetStaticSectorShortName(sectorIndex)} [{_sectorBuilder.GetSectorTag(sectorIndex)}]";
             _ui?.ShowBanner(title, accent, 1.5f);
         }
 

@@ -120,7 +120,20 @@ namespace Phosphor94
         public static string GetStaticSectorTag(int index)
         {
             EnsureRepositoryLoaded();
-            return SectorRepository.GetSector(index).ArchetypeTag;
+            string tag = SectorRepository.GetSector(index).ArchetypeTag;
+            switch (tag)
+            {
+                case "BOOT": return "教学";
+                case "RUN": return "疾跑";
+                case "GAUNTLET": return "试炼";
+                case "ASCENT": return "攀升";
+                case "AERIAL": return "滞空";
+                case "PUZZLE": return "解谜";
+                case "DESCENT": return "速降";
+                case "CHASE": return "追逐";
+                case "CUSTOM": return "自定义";
+                default: return tag;
+            }
         }
         public static SectorTheme GetStaticSectorTheme(int index)
         {
@@ -131,6 +144,17 @@ namespace Phosphor94
         public static string GetStaticSectorShortName(int index)
         {
             string code = GetStaticSectorCode(index);
+            switch (code)
+            {
+                case "01_BOOT_SECTOR": return "引导扇区";
+                case "02_STACK_OVERFLOW": return "堆栈溢出";
+                case "03_KERNEL_PANIC": return "内核恐慌";
+                case "04_MEMORY_TOWER": return "内存高塔";
+                case "05_DASH_MATRIX": return "冲刺矩阵";
+                case "06_FIREWALL_VAULT": return "防火墙金库";
+                case "07_GRAVITY_SHAFT": return "重力竖井";
+                case "08_MAINFRAME_CORE": return "主机核心";
+            }
             if (!string.IsNullOrEmpty(code) && code.Length > 3 &&
                 char.IsDigit(code[0]) && char.IsDigit(code[1]) && code[2] == '_')
             {
