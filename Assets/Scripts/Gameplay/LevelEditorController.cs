@@ -1097,15 +1097,22 @@ namespace Phosphor94
         {
             FinishActiveStroke();
             string code = MapShareCode.Encode(BuildCurrentEntry());
-            GUIUtility.systemCopyBuffer = code;
+            bool copied = WebGLPlatformBridge.CopyToClipboard(code);
             RetroAudioManager.Instance?.PlayUiClick();
-            ShowToast($"分享码已复制 ({code.Length}字符)", RetroPalette.PhosphorBright, 1.8f);
+            ShowToast(copied ? $"分享码已复制 ({code.Length}字符)" : "请在弹窗中复制分享码", copied ? RetroPalette.PhosphorBright : RetroPalette.AmberBright, 1.8f);
         }
 
         private void ImportShareCodeClicked()
         {
             FinishActiveStroke();
-            string clipboard = GUIUtility.systemCopyBuffer;
+            if (!WebGLPlatformBridge.TryGetImportText("请粘贴地图分享码 (Ctrl+V):", out string clipboard, out bool cancelled))
+            {
+                if (cancelled)
+                {
+                    ShowToast("已取消导入", RetroPalette.AmberBright, 1.4f);
+                    return;
+                }
+            }
             if (!MapShareCode.TryDecode(clipboard, out CustomMapEntry imported, out string error))
             {
                 _impConfirmTimer = 0f;

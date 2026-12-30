@@ -372,12 +372,17 @@ namespace Phosphor94
                     lib.Maps.Add(CloneEntry(_maps[i]));
 
                 string json = JsonUtility.ToJson(lib, true);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                File.WriteAllText(savedPath, json);
+                WebGLPlatformBridge.SyncPersistentStorage();
+#else
                 File.WriteAllText(tempPath, json);
 
                 if (File.Exists(savedPath))
                     File.Replace(tempPath, savedPath, null);
                 else
                     File.Move(tempPath, savedPath);
+#endif
 
                 return true;
             }

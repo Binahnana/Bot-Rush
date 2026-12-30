@@ -1,5 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using UnityEngine.InputSystem;
+#endif
 
 namespace Phosphor94
 {
@@ -87,6 +90,9 @@ namespace Phosphor94
         private readonly List<AudioClip> _createdClips = new List<AudioClip>();
 
         private bool _isDucked;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        private bool _webAudioUnlocked;
+#endif
         private float _lastTerrainCrushTime = -10f;
         private float _lastBossStepTime = -10f;
         private float _lastCrumbleTickTime = -10f;
@@ -155,6 +161,42 @@ namespace Phosphor94
             if (paused)
                 FlushPrefsIfDirty();
         }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        private void Update()
+        {
+            if (_webAudioUnlocked) return;
+
+            bool interacted = false;
+            Keyboard kb = Keyboard.current;
+            if (kb != null && kb.anyKey.wasPressedThisFrame)
+                interacted = true;
+
+            Mouse mouse = Mouse.current;
+            if (!interacted && mouse != null &&
+                (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame || mouse.middleButton.wasPressedThisFrame))
+                interacted = true;
+
+            Touchscreen touch = Touchscreen.current;
+            if (!interacted && touch != null && touch.primaryTouch.press.wasPressedThisFrame)
+                interacted = true;
+
+            if (interacted)
+            {
+                _webAudioUnlocked = true;
+                EnsureAmbientLoopsPlaying();
+            }
+        }
+
+        private void EnsureAmbientLoopsPlaying()
+        {
+            if (_musicSource != null && _bgmLoop != null && !_musicSource.isPlaying)
+                _musicSource.Play();
+            if (_humSource != null && _crtHumLoop != null && !_humSource.isPlaying)
+                _humSource.Play();
+            ApplyVolumes();
+        }
+#endif
 
         private void OnApplicationQuit()
         {
@@ -281,6 +323,9 @@ namespace Phosphor94
 
         private void PlayOneShot(AudioClip clip, float scale, float pitch)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            EnsureAmbientLoopsPlaying();
+#endif
             if (clip == null || _sfxPool == null || _sfxPool.Length == 0 || _sfxVolume <= 0.001f)
                 return;
 

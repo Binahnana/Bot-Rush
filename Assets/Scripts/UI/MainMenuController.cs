@@ -139,10 +139,36 @@ namespace Phosphor94
                 _fadeOverlay.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0f);
 
             DisableAutoNavigationRecursive();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            ApplyWebGLMainMenuLayout();
+#endif
             CacheUiVisualRefs();
             WireListeners();
             WireHoverSync();
         }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        private void ApplyWebGLMainMenuLayout()
+        {
+            if (_quitButton != null)
+            {
+                if (_quitButton.transform.parent != null && _quitButton.transform.parent.name.Contains("_Border"))
+                    _quitButton.transform.parent.gameObject.SetActive(false);
+                else
+                    _quitButton.gameObject.SetActive(false);
+            }
+
+            Button[] remaining = { _startButton, _editorButton, _settingsButton };
+            for (int i = 0; i < remaining.Length; i++)
+            {
+                Button btn = remaining[i];
+                if (btn != null && btn.transform.parent is RectTransform borderRt)
+                {
+                    borderRt.anchoredPosition += new Vector2(0f, -18f);
+                }
+            }
+        }
+#endif
 
         private void Start()
         {
@@ -167,7 +193,11 @@ namespace Phosphor94
 
         private void CacheUiVisualRefs()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            _mainButtons = new[] { _startButton, _editorButton, _settingsButton };
+#else
             _mainButtons = new[] { _startButton, _editorButton, _settingsButton, _quitButton };
+#endif
             _mainButtonBaseLabels = new string[_mainButtons.Length];
             _mainButtonBaseBorders = new Color[_mainButtons.Length];
             _mainButtonBaseTextColors = new Color[_mainButtons.Length];

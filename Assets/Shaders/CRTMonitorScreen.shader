@@ -210,7 +210,7 @@ Shader "Phosphor94/CRTMonitorScreen"
                 }
 
                 // 5-tap phosphor halation glow
-                float2 texel = (_MainTex_TexelSize.xy == 0.0) ? float2(1.0 / 768.0, 1.0 / 432.0) : _MainTex_TexelSize.xy;
+                float2 texel = (_MainTex_TexelSize.x <= 0.0 || _MainTex_TexelSize.y <= 0.0) ? float2(1.0 / 768.0, 1.0 / 432.0) : _MainTex_TexelSize.xy;
                 float2 glowStep = texel * 1.65;
                 float3 bloom = tex2D(_MainTex, clamp(clampedUv + float2( glowStep.x, 0), 0.0, 1.0)).rgb;
                 bloom       += tex2D(_MainTex, clamp(clampedUv + float2(-glowStep.x, 0), 0.0, 1.0)).rgb;

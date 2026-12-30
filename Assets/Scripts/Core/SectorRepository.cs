@@ -138,10 +138,25 @@ namespace Phosphor94
                 _sectors.AddRange(overrideSectors);
                 loadedFromDisk = true;
             }
+#if !UNITY_WEBGL
             else if (TryLoadLibraryFromFile(StreamingOfficialFilePath, out List<SectorDefinition> streamingSectors))
             {
                 _sectors.AddRange(streamingSectors);
                 loadedFromDisk = true;
+            }
+#endif
+            if (!loadedFromDisk)
+            {
+                TextAsset bundled = Resources.Load<TextAsset>("Levels/official_sectors");
+                if (bundled != null)
+                {
+                    if (TryLoadLibraryFromJson(bundled.text, "Resources/Levels/official_sectors", out List<SectorDefinition> bundledSectors))
+                    {
+                        _sectors.AddRange(bundledSectors);
+                        loadedFromDisk = true;
+                    }
+                    Resources.UnloadAsset(bundled);
+                }
             }
 #endif
 
@@ -230,6 +245,10 @@ namespace Phosphor94
                 }
 
                 string json = JsonUtility.ToJson(lib, true);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                File.WriteAllText(savedPath, json);
+                WebGLPlatformBridge.SyncPersistentStorage();
+#else
                 File.WriteAllText(tempPath, json);
 
                 if (File.Exists(savedPath))
@@ -240,6 +259,7 @@ namespace Phosphor94
                 {
                     File.Move(tempPath, savedPath);
                 }
+#endif
                 return true;
             }
             catch (Exception ex)
@@ -308,9 +328,23 @@ namespace Phosphor94
             try
             {
                 string json = File.ReadAllText(path);
-                if (string.IsNullOrWhiteSpace(json))
-                    return false;
+                return TryLoadLibraryFromJson(json, path, out result);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[SectorRepository] Failed to read '{path}': {ex.Message}");
+                return false;
+            }
+        }
 
+        private static bool TryLoadLibraryFromJson(string json, string sourceLabel, out List<SectorDefinition> result)
+        {
+            result = null;
+            if (string.IsNullOrWhiteSpace(json))
+                return false;
+
+            try
+            {
                 SectorLibraryData lib = JsonUtility.FromJson<SectorLibraryData>(json);
                 if (lib == null || lib.Sectors == null || lib.Sectors.Count == 0)
                     return false;
@@ -321,7 +355,7 @@ namespace Phosphor94
                     SectorData sd = lib.Sectors[i];
                     if (sd == null || sd.Rows == null || sd.Rows.Length < 4 || sd.Rows.Length > 256)
                     {
-                        Debug.LogWarning($"[SectorRepository] Skipping invalid sector entry #{i} in '{path}'.");
+                        Debug.LogWarning($"[SectorRepository] Skipping invalid sector entry #{i} in '{sourceLabel}'.");
                         continue;
                     }
 
@@ -333,7 +367,7 @@ namespace Phosphor94
                     }
                     if (maxWidth < 4 || maxWidth > 512)
                     {
-                        Debug.LogWarning($"[SectorRepository] Skipping sector entry #{i} with invalid width ({maxWidth}) in '{path}'.");
+                        Debug.LogWarning($"[SectorRepository] Skipping sector entry #{i} with invalid width ({maxWidth}) in '{sourceLabel}'.");
                         continue;
                     }
 
@@ -348,7 +382,7 @@ namespace Phosphor94
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[SectorRepository] Failed to read '{path}': {ex.Message}");
+                Debug.LogWarning($"[SectorRepository] Failed to parse '{sourceLabel}': {ex.Message}");
                 return false;
             }
         }
