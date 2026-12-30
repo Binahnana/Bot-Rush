@@ -13,6 +13,8 @@ namespace Phosphor94
         private float _respawnTimer;
         private bool _collected;
 
+        public bool IsAvailable => !_collected && gameObject.activeInHierarchy;
+
         private void Awake()
         {
             _sr = GetComponent<SpriteRenderer>();
@@ -53,6 +55,7 @@ namespace Phosphor94
             if (_col != null) _col.enabled = false;
 
             player.RestoreDash();
+            GameManager.Instance?.NotifyDashResetEncountered();
             GameManager.Instance?.TriggerHitstop(0.04f);
             RetroAudioManager.Instance?.PlayDashRefresh();
             RetroVfxManager.Instance?.PlayDashRefreshBurst(transform.position);

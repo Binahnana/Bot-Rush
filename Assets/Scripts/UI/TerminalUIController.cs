@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -52,6 +53,26 @@ namespace Phosphor94
         [SerializeField] private Button _playAgainButton;
         [SerializeField] private Text _playAgainButtonLabel;
         [SerializeField] private Button _endedTitleButton;
+
+        private struct TutorialTipRequest
+        {
+            public string Message;
+            public Sprite Icon;
+            public Color AccentColor;
+            public float Duration;
+            public float IconOffsetY;
+        }
+
+        private readonly Queue<TutorialTipRequest> _tutorialQueue = new Queue<TutorialTipRequest>();
+        private GameObject _tutorialTipRoot;
+        private RectTransform _tutorialTipRect;
+        private Image _tutorialTipBorderImage;
+        private Image _tutorialTipInnerImage;
+        private Image _tutorialTipIcon;
+        private RectTransform _tutorialTipIconRect;
+        private Text _tutorialTipText;
+        private RectTransform _tutorialTipTextRect;
+        private Coroutine _tutorialCoroutine;
 
         private Coroutine _bannerCoroutine;
         private Coroutine _overlayCoroutine;
@@ -202,9 +223,15 @@ namespace Phosphor94
             }
         }
 
+        private void OnDisable()
+        {
+            StopTutorialTip(true);
+        }
+
         public void ShowTitle()
         {
             StopBanner();
+            StopTutorialTip(true);
             SetActive(_titlePanel, true);
             SetActive(_hudPanel, false);
             SetActive(_pausePanel, false);
@@ -224,6 +251,7 @@ namespace Phosphor94
         public void HideAllForEditor()
         {
             StopBanner();
+            StopTutorialTip(true);
             StopOverlayCoroutine();
             if (_fadeOverlay != null)
                 _fadeOverlay.color = RetroPalette.WithAlpha(RetroPalette.ScreenBg, 0f);
@@ -261,6 +289,7 @@ namespace Phosphor94
             int totalSectors = 8)
         {
             StopBanner();
+            StopTutorialTip(true);
             SetActive(_titlePanel, false);
             SetActive(_hudPanel, false);
             SetActive(_pausePanel, false);
@@ -419,6 +448,207 @@ namespace Phosphor94
                 _bannerRoot.SetActive(false);
                 _bannerRoot.transform.localScale = Vector3.one;
             }
+        }
+
+        private void EnsureTutorialTipBuilt()
+        {
+            if (_tutorialTipRoot != null) return;
+
+            int uiLayer = gameObject.layer;
+
+            _tutorialTipRoot = new GameObject("TutorialTipRoot", typeof(RectTransform));
+            _tutorialTipRoot.layer = uiLayer;
+            _tutorialTipRect = _tutorialTipRoot.GetComponent<RectTransform>();
+            _tutorialTipRect.SetParent(transform, false);
+            if (_bannerRoot != null && _bannerRoot.transform.parent == transform)
+                _tutorialTipRect.SetSiblingIndex(_bannerRoot.transform.GetSiblingIndex() + 1);
+            _tutorialTipRect.anchorMin = new Vector2(0.5f, 0f);
+            _tutorialTipRect.anchorMax = new Vector2(0.5f, 0f);
+            _tutorialTipRect.pivot = new Vector2(0.5f, 0f);
+            _tutorialTipRect.anchoredPosition = new Vector2(0f, 14f);
+            _tutorialTipRect.sizeDelta = new Vector2(480f, 34f);
+
+            _tutorialTipBorderImage = _tutorialTipRoot.AddComponent<Image>();
+            if (_bannerBorderImage != null)
+            {
+                _tutorialTipBorderImage.sprite = _bannerBorderImage.sprite;
+                _tutorialTipBorderImage.type = _bannerBorderImage.type;
+                _tutorialTipBorderImage.pixelsPerUnitMultiplier = _bannerBorderImage.pixelsPerUnitMultiplier;
+            }
+            _tutorialTipBorderImage.color = RetroPalette.PhosphorBright;
+            _tutorialTipBorderImage.raycastTarget = false;
+
+            GameObject innerGo = new GameObject("TutorialTipInner", typeof(RectTransform));
+            innerGo.layer = uiLayer;
+            RectTransform innerRect = innerGo.GetComponent<RectTransform>();
+            innerRect.SetParent(_tutorialTipRect, false);
+            innerRect.anchorMin = Vector2.zero;
+            innerRect.anchorMax = Vector2.one;
+            innerRect.offsetMin = new Vector2(2f, 2f);
+            innerRect.offsetMax = new Vector2(-2f, -2f);
+            _tutorialTipInnerImage = innerGo.AddComponent<Image>();
+            if (_bannerBorderImage != null)
+                _tutorialTipInnerImage.sprite = _bannerBorderImage.sprite;
+            _tutorialTipInnerImage.color = RetroPalette.PanelBackdrop;
+            _tutorialTipInnerImage.raycastTarget = false;
+
+            GameObject iconGo = new GameObject("TutorialTipIcon", typeof(RectTransform));
+            iconGo.layer = uiLayer;
+            _tutorialTipIconRect = iconGo.GetComponent<RectTransform>();
+            _tutorialTipIconRect.SetParent(_tutorialTipRect, false);
+            _tutorialTipIconRect.anchorMin = new Vector2(0f, 0.5f);
+            _tutorialTipIconRect.anchorMax = new Vector2(0f, 0.5f);
+            _tutorialTipIconRect.pivot = new Vector2(0f, 0.5f);
+            _tutorialTipIconRect.anchoredPosition = new Vector2(10f, 0f);
+            _tutorialTipIconRect.sizeDelta = new Vector2(18f, 18f);
+            _tutorialTipIcon = iconGo.AddComponent<Image>();
+            _tutorialTipIcon.preserveAspect = true;
+            _tutorialTipIcon.raycastTarget = false;
+            iconGo.SetActive(false);
+
+            GameObject textGo = new GameObject("TutorialTipText", typeof(RectTransform));
+            textGo.layer = uiLayer;
+            _tutorialTipTextRect = textGo.GetComponent<RectTransform>();
+            _tutorialTipTextRect.SetParent(_tutorialTipRect, false);
+            _tutorialTipTextRect.anchorMin = Vector2.zero;
+            _tutorialTipTextRect.anchorMax = Vector2.one;
+            _tutorialTipTextRect.offsetMin = new Vector2(10f, 0f);
+            _tutorialTipTextRect.offsetMax = new Vector2(-10f, 0f);
+            _tutorialTipText = textGo.AddComponent<Text>();
+            if (_bannerText != null && _bannerText.font != null)
+                _tutorialTipText.font = _bannerText.font;
+            else
+                _tutorialTipText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _tutorialTipText.fontSize = 12;
+            _tutorialTipText.supportRichText = false;
+            _tutorialTipText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _tutorialTipText.verticalOverflow = VerticalWrapMode.Overflow;
+            _tutorialTipText.alignment = TextAnchor.MiddleCenter;
+            _tutorialTipText.color = RetroPalette.PhosphorBright;
+            _tutorialTipText.raycastTarget = false;
+
+            _tutorialTipRoot.SetActive(false);
+        }
+
+        public void ShowTutorialTip(string message, Sprite icon, Color accentColor, float duration = 4.0f, float iconOffsetY = 0f)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            EnsureTutorialTipBuilt();
+            _tutorialQueue.Enqueue(new TutorialTipRequest
+            {
+                Message = message,
+                Icon = icon,
+                AccentColor = accentColor,
+                Duration = Mathf.Max(0.5f, duration),
+                IconOffsetY = iconOffsetY
+            });
+
+            if (_tutorialCoroutine == null && isActiveAndEnabled)
+            {
+                _tutorialCoroutine = StartCoroutine(TutorialTipQueueRoutine());
+            }
+        }
+
+        public void StopTutorialTip(bool clearQueue = true)
+        {
+            if (_tutorialCoroutine != null)
+            {
+                StopCoroutine(_tutorialCoroutine);
+                _tutorialCoroutine = null;
+            }
+            if (clearQueue)
+                _tutorialQueue.Clear();
+            if (_tutorialTipRoot != null)
+            {
+                _tutorialTipRoot.SetActive(false);
+                _tutorialTipRoot.transform.localScale = Vector3.one;
+            }
+        }
+
+        private IEnumerator TutorialTipQueueRoutine()
+        {
+            Vector3 startScale = new Vector3(0.88f, 1.12f, 1f);
+            Color innerBaseColor = RetroPalette.PanelBackdrop;
+
+            while (_tutorialQueue.Count > 0)
+            {
+                TutorialTipRequest req = _tutorialQueue.Dequeue();
+                bool hasIcon = req.Icon != null;
+
+                _tutorialTipRoot.SetActive(true);
+                _tutorialTipRect.localScale = startScale;
+                _tutorialTipBorderImage.color = req.AccentColor;
+                _tutorialTipInnerImage.color = innerBaseColor;
+                _tutorialTipText.text = req.Message;
+                _tutorialTipText.color = req.AccentColor;
+
+                if (hasIcon)
+                {
+                    _tutorialTipIcon.gameObject.SetActive(true);
+                    _tutorialTipIcon.sprite = req.Icon;
+                    _tutorialTipIcon.color = Color.white;
+                    if (_tutorialTipIconRect != null)
+                        _tutorialTipIconRect.anchoredPosition = new Vector2(10f, req.IconOffsetY);
+                    _tutorialTipTextRect.offsetMin = new Vector2(36f, 0f);
+                    _tutorialTipTextRect.offsetMax = new Vector2(-12f, 0f);
+                    _tutorialTipText.alignment = TextAnchor.MiddleLeft;
+                }
+                else
+                {
+                    _tutorialTipIcon.gameObject.SetActive(false);
+                    _tutorialTipIcon.sprite = null;
+                    _tutorialTipTextRect.offsetMin = new Vector2(12f, 0f);
+                    _tutorialTipTextRect.offsetMax = new Vector2(-12f, 0f);
+                    _tutorialTipText.alignment = TextAnchor.MiddleCenter;
+                }
+
+                float desiredWidth = Mathf.Clamp(
+                    Mathf.Ceil(_tutorialTipText.preferredWidth) + (hasIcon ? 50f : 28f),
+                    240f,
+                    560f);
+                _tutorialTipRect.sizeDelta = new Vector2(desiredWidth, 34f);
+
+                yield return Ease.Tween(0.16f, t =>
+                {
+                    if (_tutorialTipRect != null)
+                        _tutorialTipRect.localScale = Vector3.LerpUnclamped(startScale, Vector3.one, t);
+                }, Ease.OutBack, false);
+
+                float hold = 0f;
+                while (hold < req.Duration)
+                {
+                    hold += Time.deltaTime;
+                    yield return null;
+                }
+
+                yield return Ease.Tween(0.20f, t =>
+                {
+                    float alphaFactor = 1f - t;
+                    if (_tutorialTipText != null)
+                        _tutorialTipText.color = RetroPalette.WithAlpha(req.AccentColor, req.AccentColor.a * alphaFactor);
+                    if (_tutorialTipBorderImage != null)
+                        _tutorialTipBorderImage.color = RetroPalette.WithAlpha(req.AccentColor, req.AccentColor.a * alphaFactor);
+                    if (_tutorialTipInnerImage != null)
+                        _tutorialTipInnerImage.color = RetroPalette.WithAlpha(innerBaseColor, innerBaseColor.a * alphaFactor);
+                    if (hasIcon && _tutorialTipIcon != null)
+                        _tutorialTipIcon.color = RetroPalette.WithAlpha(Color.white, alphaFactor);
+                }, Ease.OutCubic, false);
+
+                _tutorialTipRoot.SetActive(false);
+                _tutorialTipRect.localScale = Vector3.one;
+
+                if (_tutorialQueue.Count > 0)
+                {
+                    float gap = 0f;
+                    while (gap < 0.15f)
+                    {
+                        gap += Time.deltaTime;
+                        yield return null;
+                    }
+                }
+            }
+
+            _tutorialCoroutine = null;
         }
 
         private void StopOverlayCoroutine()

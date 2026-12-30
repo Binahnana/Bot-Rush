@@ -81,6 +81,7 @@ namespace Phosphor94
         public Bounds CurrentBounds { get; private set; }
         public int SectorStarCount { get; private set; }
         public MainframeChaseBoss ActiveBoss { get; private set; }
+        public IReadOnlyList<DashRefreshNode> DashNodes => _dashNodes;
         public int SectorCount
         {
             get

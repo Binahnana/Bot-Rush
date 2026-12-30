@@ -198,6 +198,7 @@ namespace Phosphor94
             State = GameState.Playing;
             RetroAudioManager.Instance?.SetPausedDuck(false);
             RetroAudioManager.Instance?.PlayBoot();
+            _ui?.StopTutorialTip(true);
             _ui?.ShowHud();
             _ui?.ShowBanner($"游玩 {draft.CodeName} // TAB或ESC返回编辑", RetroPalette.AmberBright, 1.8f);
             _bezel?.SetPowerLedState(GameState.Playing);
@@ -267,6 +268,7 @@ namespace Phosphor94
                         CrashCount,
                         _player.CanDash,
                         IsEditorPlaytest ? "自定义" : null);
+                    UpdateMechanicTutorials();
                 }
             }
 
@@ -400,6 +402,7 @@ namespace Phosphor94
 
                 State = GameState.Playing;
                 RetroAudioManager.Instance?.SetPausedDuck(false);
+                _ui?.StopTutorialTip(true);
                 _ui?.ShowHud();
                 ShowSectorEntryBanner(sectorIndex);
                 _bezel?.SetPowerLedState(GameState.Playing);
@@ -583,6 +586,67 @@ namespace Phosphor94
                 : $"获得星星 {SectorStarsCollected}/{SectorStarsTotal}";
             _ui?.ShowBanner(msg, RetroPalette.AmberBright, 0.95f);
             return true;
+        }
+
+        private void UpdateMechanicTutorials()
+        {
+            if (!LevelProgressManager.HasSeenDashResetTutorial && _sectorBuilder != null && _player != null)
+            {
+                IReadOnlyList<DashRefreshNode> nodes = _sectorBuilder.DashNodes;
+                Vector3 playerPos = _player.transform.position;
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    DashRefreshNode node = nodes[i];
+                    if (node == null || !node.IsAvailable) continue;
+                    Vector3 nodePos = node.transform.position;
+                    if (Mathf.Abs(nodePos.x - playerPos.x) <= 6.8f &&
+                        Mathf.Abs(nodePos.y - playerPos.y) <= 4.5f)
+                    {
+                        NotifyDashResetEncountered();
+                        break;
+                    }
+                }
+            }
+
+            if (!LevelProgressManager.HasSeenDropThroughTutorial &&
+                _player != null &&
+                _player.HasSafeDropBelowOneWay())
+            {
+                TriggerDropThroughTutorial();
+            }
+        }
+
+        public void NotifyDashResetEncountered()
+        {
+            if (State != GameState.Playing || _isTransitioning || _isRespawning || _editorTestCleared) return;
+            if (LevelProgressManager.HasSeenDashResetTutorial) return;
+
+            LevelProgressManager.MarkDashResetTutorialSeen();
+            Sprite icon = null;
+            if (_sectorBuilder != null)
+                _sectorBuilder.TryGetTileVisual('D', out icon, out _, out _);
+
+            _ui?.ShowTutorialTip("[提示] 冲刺重置: 空中触碰晶核可立即刷新冲刺", icon, RetroPalette.AmberBright, 4.2f);
+            RetroAudioManager.Instance?.PlayUiClick();
+        }
+
+        public void OnOneWayDropThroughPerformed()
+        {
+            TriggerDropThroughTutorial();
+        }
+
+        private void TriggerDropThroughTutorial()
+        {
+            if (State != GameState.Playing || _isTransitioning || _isRespawning || _editorTestCleared) return;
+            if (LevelProgressManager.HasSeenDropThroughTutorial) return;
+
+            LevelProgressManager.MarkDropThroughTutorialSeen();
+            Sprite icon = null;
+            if (_sectorBuilder != null)
+                _sectorBuilder.TryGetTileVisual('-', out icon, out _, out _);
+
+            _ui?.ShowTutorialTip("[提示] 单向平台: 按 S/↓ + 空格 可向下穿过下落", icon, RetroPalette.PhosphorBright, 4.0f, -6f);
+            RetroAudioManager.Instance?.PlayUiClick();
         }
 
         public void OnDoorUnlocked(int channel, Vector3 pos)

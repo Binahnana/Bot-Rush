@@ -15,6 +15,8 @@ namespace Phosphor94
         private const string LegacyBestTimeKey = "Phosphor94_BestTime";
         private const string SectorStarsKeyPrefix = "BotRush_SectorStars_";
         private const string SectorClearedKeyPrefix = "BotRush_SectorCleared_";
+        private const string TutorialDashResetSeenKey = "BotRush_Tutorial_DashResetSeen";
+        private const string TutorialDropThroughSeenKey = "BotRush_Tutorial_DropThroughSeen";
 
         public const int StarsPerSector = 3;
 
@@ -143,6 +145,24 @@ namespace Phosphor94
             }
         }
 
+        public static bool HasSeenDashResetTutorial =>
+            PlayerPrefs.GetInt(TutorialDashResetSeenKey, 0) != 0;
+
+        public static bool HasSeenDropThroughTutorial =>
+            PlayerPrefs.GetInt(TutorialDropThroughSeenKey, 0) != 0;
+
+        public static void MarkDashResetTutorialSeen()
+        {
+            PlayerPrefs.SetInt(TutorialDashResetSeenKey, 1);
+            PlayerPrefs.Save();
+        }
+
+        public static void MarkDropThroughTutorialSeen()
+        {
+            PlayerPrefs.SetInt(TutorialDropThroughSeenKey, 1);
+            PlayerPrefs.Save();
+        }
+
         public static void UnlockAllSectors()
         {
             int total = TotalSectors;
@@ -164,6 +184,8 @@ namespace Phosphor94
                 PlayerPrefs.DeleteKey(SectorStarsKeyPrefix + i);
                 PlayerPrefs.DeleteKey(SectorClearedKeyPrefix + i);
             }
+            PlayerPrefs.DeleteKey(TutorialDashResetSeenKey);
+            PlayerPrefs.DeleteKey(TutorialDropThroughSeenKey);
             PendingStartSector = 0;
             LaunchInEditorMode = false;
             PlayerPrefs.Save();

@@ -58,6 +58,7 @@ namespace Phosphor94
         public int FacingDir => _facingDir;
         public bool IsControlEnabled { get; private set; } = false;
         public Vector2 Velocity => _rb != null ? _rb.linearVelocity : Vector2.zero;
+        public Collider2D StandingOneWayCollider => _standingOneWayCollider;
 
         private Rigidbody2D _rb;
         private BoxCollider2D _col;
@@ -113,6 +114,7 @@ namespace Phosphor94
         private readonly Collider2D[] _hitBuffer = new Collider2D[8];
         private readonly RaycastHit2D[] _castBuffer = new RaycastHit2D[8];
         private ContactFilter2D _groundFilter;
+        private int _hazardLayer = -1;
 
         private void Awake()
         {
@@ -144,6 +146,7 @@ namespace Phosphor94
                 int groundLayer = LayerMask.NameToLayer("Ground");
                 if (groundLayer >= 0) _groundMask = 1 << groundLayer;
             }
+            _hazardLayer = LayerMask.NameToLayer("Hazard");
 
             _groundFilter = new ContactFilter2D
             {
@@ -316,6 +319,53 @@ namespace Phosphor94
             _dropThroughMaxTimer = 0f;
         }
 
+        public bool HasSafeDropBelowOneWay()
+        {
+            if (_isDead || !IsControlEnabled || !_isGrounded || _standingOneWayCollider == null || _col == null)
+                return false;
+
+            Bounds b = _col.bounds;
+            float effRadiusX = Mathf.Max(0f, (_col.size.x * 0.5f + _col.edgeRadius) * Mathf.Abs(transform.lossyScale.x) - b.extents.x);
+            float effRadiusY = Mathf.Max(0f, (_col.size.y * 0.5f + _col.edgeRadius) * Mathf.Abs(transform.lossyScale.y) - b.extents.y);
+            float outerMinY = b.min.y - effRadiusY;
+            float outerWidth = b.size.x + effRadiusX * 2f;
+
+            int mask = _groundMask.value | (_hazardLayer >= 0 ? (1 << _hazardLayer) : 0);
+            ContactFilter2D filter = new ContactFilter2D
+            {
+                useTriggers = true,
+                useLayerMask = true,
+                layerMask = mask
+            };
+
+            Vector2 origin = new Vector2(b.center.x, outerMinY - 0.05f);
+            Vector2 size = new Vector2(outerWidth * 0.8f, 0.06f);
+            int count = Physics2D.BoxCast(origin, size, 0f, Vector2.down, filter, _castBuffer, 12f);
+
+            float closestGroundDist = float.PositiveInfinity;
+            float closestHazardDist = float.PositiveInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit2D hit = _castBuffer[i];
+                Collider2D col = hit.collider;
+                if (col == null || col == _col || col == _standingOneWayCollider) continue;
+
+                int layer = col.gameObject.layer;
+                if (!col.isTrigger && (((1 << layer) & _groundMask.value) != 0))
+                {
+                    if (hit.distance > 0.05f && hit.normal.y > 0.5f && hit.distance < closestGroundDist)
+                        closestGroundDist = hit.distance;
+                }
+                else if (_hazardLayer >= 0 && layer == _hazardLayer)
+                {
+                    if (hit.distance < closestHazardDist)
+                        closestHazardDist = hit.distance;
+                }
+            }
+
+            return closestGroundDist < float.PositiveInfinity && closestHazardDist > closestGroundDist + 0.35f;
+        }
+
         private void StartOneWayDropThrough(Collider2D platformCol)
         {
             if (platformCol == null || _col == null) return;
@@ -334,6 +384,7 @@ namespace Phosphor94
             _standingOneWayCollider = null;
             if (_rb != null) _rb.WakeUp();
             SetSquash(0.86f, 1.14f);
+            GameManager.Instance?.OnOneWayDropThroughPerformed();
         }
 
         public void ResetForSpawn(Vector3 spawnPos)
